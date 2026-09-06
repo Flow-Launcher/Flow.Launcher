@@ -292,7 +292,7 @@ namespace Flow.Launcher.Plugin.SharedCommands
             var fileOperation = new FileOperation();
             try
             {
-                ((IFileOperation)fileOperation).SetOperationFlags(FILEOPERATION_FLAGS.FOF_ALLOWUNDO | FILEOPERATION_FLAGS.FOF_NOCONFIRMATION | FILEOPERATION_FLAGS.FOF_NOERRORUI);
+                ((IFileOperation)fileOperation).SetOperationFlags(FILEOPERATION_FLAGS.FOF_ALLOWUNDO | FILEOPERATION_FLAGS.FOFX_RECYCLEONDELETE | FILEOPERATION_FLAGS.FOF_NOCONFIRMATION | FILEOPERATION_FLAGS.FOF_NOERRORUI);
                 ((IFileOperation)fileOperation).DeleteItem(shellItem, null);
                 ((IFileOperation)fileOperation).PerformOperations();
                 ((IFileOperation)fileOperation).GetAnyOperationsAborted(out var aborted);

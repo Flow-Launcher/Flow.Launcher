@@ -187,10 +187,12 @@ namespace Flow.Launcher.Plugin.Explorer
                             : isFile ? Localize.plugin_explorer_deletefile_subtitle() : Localize.plugin_explorer_deletefolder_subtitle(),
                         Action = (context) =>
                         {
+                            var deleteToRecycleBin = Settings.DeleteToRecycleBin;
+
                             try
                             {
                                 if (Settings.ConfirmBeforeDeleting && Context.API.ShowMsgBox(
-                                        Settings.DeleteToRecycleBin
+                                        deleteToRecycleBin
                                             ? Localize.plugin_explorer_move_to_recycle_bin_confirmation(record.FullPath)
                                             : Localize.plugin_explorer_delete_folder_link(record.FullPath),
                                         Localize.plugin_explorer_deletefilefolder(),
@@ -199,7 +201,7 @@ namespace Flow.Launcher.Plugin.Explorer
                                     == MessageBoxResult.Cancel)
                                     return false;
 
-                                if (Settings.DeleteToRecycleBin)
+                                if (deleteToRecycleBin)
                                     record.FullPath.MoveToRecycleBin();
                                 else if (isFile)
                                     File.Delete(record.FullPath);
@@ -209,10 +211,10 @@ namespace Flow.Launcher.Plugin.Explorer
                                 _ = Task.Run(() =>
                                 {
                                     Context.API.ShowMsg(
-                                        Settings.DeleteToRecycleBin
+                                        deleteToRecycleBin
                                             ? Localize.plugin_explorer_move_to_recycle_bin_success()
                                             : Localize.plugin_explorer_deletefilefoldersuccess(),
-                                        Settings.DeleteToRecycleBin
+                                        deleteToRecycleBin
                                             ? Localize.plugin_explorer_move_to_recycle_bin_success_detail(record.FullPath)
                                             : Localize.plugin_explorer_deletefilefoldersuccess_detail(record.FullPath),
                                         Constants.ExplorerIconImageFullPath);
