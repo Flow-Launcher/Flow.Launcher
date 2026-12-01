@@ -6,6 +6,7 @@ namespace Flow.Launcher.Test;
 [TestFixture]
 public class SettingsPaneAboutViewModelTest
 {
+    [SetCulture("en-US")]
     [TestCase(0, "0 B")]
     [TestCase(1, "1 B")]
     [TestCase(1023, "1023 B")]
