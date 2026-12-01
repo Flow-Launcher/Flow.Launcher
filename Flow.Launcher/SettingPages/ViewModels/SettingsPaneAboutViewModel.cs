@@ -374,7 +374,7 @@ public partial class SettingsPaneAboutViewModel : BaseModel
         return GetCacheDir().EnumerateFiles("*", SearchOption.AllDirectories).ToList();
     }
 
-    private static string BytesToReadableString(long bytes)
+    internal static string BytesToReadableString(long bytes)
     {
         const int scale = 1024;
         string[] orders = { "GB", "MB", "KB", "B" };
