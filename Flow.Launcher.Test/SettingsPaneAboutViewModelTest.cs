@@ -12,6 +12,7 @@ public class SettingsPaneAboutViewModelTest
     [TestCase(1023, "1023 B")]
     [TestCase(1024, "1 KB")]
     [TestCase(1536, "1.5 KB")]
+    [TestCase(1048575, "1 MB")]
     [TestCase(1048576, "1 MB")]
     [TestCase(1073741824, "1 GB")]
     public void BytesToReadableString_WhenFormattingBytes_ThenShouldBeExpectedResult(long bytes, string expectedResult)
