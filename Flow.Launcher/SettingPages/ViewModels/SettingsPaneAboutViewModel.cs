@@ -382,7 +382,7 @@ public partial class SettingsPaneAboutViewModel : BaseModel
 
         foreach (string order in orders)
         {
-            if (bytes > max) return $"{decimal.Divide(bytes, max):##.##} {order}";
+            if (bytes >= max) return $"{decimal.Divide(bytes, max):##.##} {order}";
 
             max /= scale;
         }
