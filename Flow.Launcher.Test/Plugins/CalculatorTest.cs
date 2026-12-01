@@ -182,6 +182,7 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"pow(min(2,3),3)", "8")]
         [TestCase(@"pow(2,sqrt(9))", "8")]
         [TestCase(@"pow(pow(2,2),3)", "64")]
+        [TestCase(@"pow( 2 , 3 )", "8")]
         [TestCase(@"min(1,-1,-2)", "-2")]
         [TestCase(@"max(1,-1,-2)", "1")]
         [TestCase(@"sqrt(16)", "4")]
@@ -190,8 +191,10 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"tan(0)", "0")]
         [TestCase(@"log10(100)", "2")]
         [TestCase(@"log(100)", "2")]
+        [TestCase(@"log(sqrt(10000))", "2")]
         [TestCase(@"log2(8)", "3")]
         [TestCase(@"ln(e)", "1")]
+        [TestCase(@"ln(sqrt(e))", "0.5")]
         [TestCase(@"abs(-5)", "5")]
         // Constants
         [TestCase(@"pi", "3.1415926536")]
