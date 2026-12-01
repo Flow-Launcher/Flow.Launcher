@@ -178,6 +178,10 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"2^(1+2)", "8")]
         // Functions
         [TestCase(@"pow(2,3)", "8")]
+        [TestCase(@"pow(sqrt(4),3)", "8")]
+        [TestCase(@"pow(min(2,3),3)", "8")]
+        [TestCase(@"pow(2,sqrt(9))", "8")]
+        [TestCase(@"pow(pow(2,2),3)", "64")]
         [TestCase(@"min(1,-1,-2)", "-2")]
         [TestCase(@"max(1,-1,-2)", "1")]
         [TestCase(@"sqrt(16)", "4")]
