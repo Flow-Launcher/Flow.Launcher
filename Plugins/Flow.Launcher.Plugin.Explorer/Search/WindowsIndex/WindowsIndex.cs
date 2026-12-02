@@ -21,7 +21,14 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
         private static async IAsyncEnumerable<SearchResult> ExecuteWindowsIndexSearchAsync(string indexQueryString, string connectionString, [EnumeratorCancellation] CancellationToken token)
         {
             await using var conn = new OleDbConnection(connectionString);
-            await conn.OpenAsync(token);
+            try
+            {
+                await conn.OpenAsync(token);
+            }
+            catch (InvalidOperationException e)
+            {
+                throw new SearchException("Windows Index", e.Message, e);
+            }
             token.ThrowIfCancellationRequested();
 
             await using var command = new OleDbCommand(indexQueryString, conn);
@@ -75,17 +82,9 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
             string search,
             CancellationToken token)
         {
-            try
-            {
-
-                return _reservedPatternMatcher.IsMatch(search)
-                    ? AsyncEnumerable.Empty<SearchResult>()
-                    : ExecuteWindowsIndexSearchAsync(search, connectionString, token);
-            }
-            catch (InvalidOperationException e)
-            {
-                throw new SearchException("Windows Index", e.Message, e);
-            }
+            return _reservedPatternMatcher.IsMatch(search)
+                ? AsyncEnumerable.Empty<SearchResult>()
+                : ExecuteWindowsIndexSearchAsync(search, connectionString, token);
         }
 
         internal static bool PathIsIndexed(string path)
