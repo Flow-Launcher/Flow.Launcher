@@ -80,11 +80,11 @@ namespace Flow.Launcher.Plugin.Explorer.Views
 
         private void LbxAccessLinks_OnDrop(object sender, DragEventArgs e)
         {
-            AccessLinkDragDrop("QuickAccessLink", e);
+            AccessLinkDragDrop(nameof(Settings.QuickAccessLinks), e);
         }
         private void LbxExcludedPaths_OnDrop(object sender, DragEventArgs e)
         {
-            AccessLinkDragDrop("IndexSearchExcludedPath", e);
+            AccessLinkDragDrop(nameof(Settings.IndexSearchExcludedSubdirectoryPaths), e);
         }
 
         private void AllowOnlyNumericInput(object sender, System.Windows.Input.TextCompositionEventArgs e)
