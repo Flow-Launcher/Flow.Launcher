@@ -346,8 +346,8 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
         {
             var container = containerName switch
             {
-                "QuickAccessLink" => Settings.QuickAccessLinks,
-                "IndexSearchExcludedPaths" => Settings.IndexSearchExcludedSubdirectoryPaths,
+                nameof(Settings.QuickAccessLinks) => Settings.QuickAccessLinks,
+                nameof(Settings.IndexSearchExcludedSubdirectoryPaths) => Settings.IndexSearchExcludedSubdirectoryPaths,
                 _ => throw new ArgumentException($"Unknown container name: {containerName}")
             };
             container.Add(link);
