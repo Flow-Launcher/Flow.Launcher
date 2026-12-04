@@ -3,6 +3,7 @@ using Flow.Launcher.Plugin;
 using Flow.Launcher.ViewModel;
 using System.Linq;
 using System.Collections.Generic;
+using Flow.Launcher.Plugin.SharedHelpers;
 
 namespace Flow.Launcher
 {
@@ -36,10 +37,7 @@ namespace Flow.Launcher
         {
             var oldActionKeywords = _plugin.Metadata.ActionKeywords;
 
-            var newActionKeywords = tbAction.Text.Split(Query.ActionKeywordSeparator)
-                                                 .Where(s => !string.IsNullOrEmpty(s))
-                                                 .Distinct()
-                                                 .ToList();
+            var newActionKeywords = ActionKeywordHelper.GetActionKeywords(tbAction.Text);
 
             newActionKeywords = newActionKeywords.Count > 0 ? newActionKeywords : new() { Query.GlobalPluginWildcardSign };
 
