@@ -15,6 +15,7 @@ using Flow.Launcher.Plugin.Explorer.Search.Everything;
 using Flow.Launcher.Plugin.Explorer.Search.Everything.Exceptions;
 using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Views;
+using Flow.Launcher.Plugin.SharedHelpers;
 
 namespace Flow.Launcher.Plugin.Explorer.ViewModels
 {
@@ -315,15 +316,15 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
             switch (actionKeyword.Enabled, actionKeywordWindow.KeywordEnabled)
             {
                 case (true, false):
-                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword.Keyword);
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
                     break;
                 case (true, true):
                     // same keyword will have dialog result false
-                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword.Keyword);
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeywordWindow.ActionKeyword);
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
+                    AddOrRemoveActionKeywords(actionKeywordWindow.ActionKeyword, remove: false);
                     break;
                 case (false, true):
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeywordWindow.ActionKeyword);
+                    AddOrRemoveActionKeywords(actionKeywordWindow.ActionKeyword, remove: false);
                     break;
                 case (false, false):
                     // Keyword was disabled and remains disabled, but the keyword text was changed.
@@ -333,6 +334,22 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
 
             (actionKeyword.Keyword, actionKeyword.Enabled) = (actionKeywordWindow.ActionKeyword, actionKeywordWindow.KeywordEnabled);
 
+        }
+
+        private void AddOrRemoveActionKeywords(string keyword, bool remove = false)
+        {
+            var keywords = ActionKeywordHelper.GetActionKeywords(keyword);
+            foreach (var actionKeyword in keywords)
+            {
+                if (!remove)
+                {
+                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
+                }
+                else
+                {
+                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
+                }
+            }
         }
 
         #endregion
