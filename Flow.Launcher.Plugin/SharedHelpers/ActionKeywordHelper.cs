@@ -13,4 +13,11 @@ public sealed class ActionKeywordHelper
                      .ToList();
         return keywords;
     }
+
+    public static bool ContainsActionKeyword(string actionKeywordStr, string action)
+    {
+        return actionKeywordStr
+                .Split(Query.ActionKeywordSeparator)
+                .Any(s => s == action);
+    }
 } 
