@@ -313,6 +313,32 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.AreEqual(result, expectedResult);
         }
 
+        [TestCase("c:\\somefolder\\someotherfolder", ResultType.Folder, "search", "ff search", "search c:\\somefolder\\someotherfolder\\")]
+        [TestCase("c:\\somefolder\\someotherfolder", ResultType.Folder, "q", "ff search", "ff c:\\somefolder\\someotherfolder\\")]
+        [TestCase("c:\\somefolder\\someotherfolder", ResultType.Folder, "q", "* ff", "ff c:\\somefolder\\someotherfolder\\")]
+        public void GivenMultiKeywordSetting_WhenGetPath_ThenUsesSingleKeyword(
+            string path,
+            ResultType type,
+            string actionKeyword,
+            string configuredKeyword,
+            string expectedResult)
+        {
+            // Given
+            var settings = new Settings()
+            {
+                PathSearchKeywordEnabled = true,
+                PathSearchActionKeyword = configuredKeyword,
+                SearchActionKeywordEnabled = false
+            };
+            ResultManager.Init(new PluginInitContext(), settings);
+
+            // When
+            var result = ResultManager.GetPathWithActionKeyword(path, type, actionKeyword);
+
+            // Then
+            ClassicAssert.AreEqual(expectedResult, result);
+        }
+
         [TestCase("somefolder", "c:\\somefolder\\", ResultType.Folder, "q", false, false, "q somefolder")]
         [TestCase("somefolder", "c:\\somefolder\\", ResultType.Folder, "i", true, false, "p c:\\somefolder\\")]
         [TestCase("somefolder", "c:\\somefolder\\", ResultType.Folder, "irrelevant", true, true, "c:\\somefolder\\")]

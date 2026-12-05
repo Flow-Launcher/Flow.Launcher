@@ -15,6 +15,7 @@ using Flow.Launcher.Plugin.Explorer.Search.Everything;
 using Flow.Launcher.Plugin.Explorer.Search.Everything.Exceptions;
 using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Views;
+using Flow.Launcher.Plugin.SharedHelpers;
 
 namespace Flow.Launcher.Plugin.Explorer.ViewModels
 {
@@ -305,25 +306,28 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
                 return;
             }
 
-            var actionKeywordWindow = new ActionKeywordSetting(actionKeyword);
+            var actionKeywordWindow = new ActionKeywordSetting(actionKeyword, Settings);
 
             if (!(actionKeywordWindow.ShowDialog() ?? false))
             {
                 return;
             }
 
+            var newActionKeyword = string.Join(Query.ActionKeywordSeparator,
+                ActionKeywordHelper.SplitActionKeyword(actionKeywordWindow.ActionKeyword));
+
             switch (actionKeyword.Enabled, actionKeywordWindow.KeywordEnabled)
             {
                 case (true, false):
-                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword.Keyword);
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
                     break;
                 case (true, true):
                     // same keyword will have dialog result false
-                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword.Keyword);
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeywordWindow.ActionKeyword);
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
+                    AddOrRemoveActionKeywords(newActionKeyword, remove: false);
                     break;
                 case (false, true):
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeywordWindow.ActionKeyword);
+                    AddOrRemoveActionKeywords(newActionKeyword, remove: false);
                     break;
                 case (false, false):
                     // Keyword was disabled and remains disabled, but the keyword text was changed.
@@ -331,8 +335,20 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
                     break;
             }
 
-            (actionKeyword.Keyword, actionKeyword.Enabled) = (actionKeywordWindow.ActionKeyword, actionKeywordWindow.KeywordEnabled);
+            (actionKeyword.Keyword, actionKeyword.Enabled) = (newActionKeyword, actionKeywordWindow.KeywordEnabled);
 
+        }
+
+        private void AddOrRemoveActionKeywords(string keyword, bool remove = false)
+        {
+            var keywords = ActionKeywordHelper.SplitActionKeyword(keyword);
+            foreach (var actionKeyword in keywords)
+            {
+                if (remove)
+                    Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
+                else
+                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
+            }
         }
 
         #endregion
