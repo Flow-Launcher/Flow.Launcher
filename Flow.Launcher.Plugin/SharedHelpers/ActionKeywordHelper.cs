@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Flow.Launcher.Plugin.SharedHelpers;
@@ -9,8 +10,7 @@ namespace Flow.Launcher.Plugin.SharedHelpers;
 public static class ActionKeywordHelper
 {
     /// <summary>
-    /// Splits a string of action keywords separated by <see cref="Query.ActionKeywordSeparator"/>
-    /// into distinct, non-empty keywords.
+    /// Splits whitespace-separated action keyword text into distinct, non-empty keywords.
     /// </summary>
     /// <param name="keyword">Action keyword text.</param>
     /// <returns>List of action keywords.</returns>
@@ -19,8 +19,7 @@ public static class ActionKeywordHelper
         if (string.IsNullOrEmpty(keyword))
             return [];
 
-        return keyword.Split(Query.ActionKeywordSeparator)
-                      .Where(s => !string.IsNullOrEmpty(s))
+        return keyword.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
                       .Distinct()
                       .ToList();
     }

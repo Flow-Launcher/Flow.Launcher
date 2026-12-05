@@ -6,12 +6,13 @@ namespace Flow.Launcher.Test.Plugins
     [TestFixture]
     public class ActionKeywordHelperTest
     {
-        [Test]
-        public void SplitActionKeyword_ReturnsDistinctKeywords()
+        [TestCase("  ff   search ff  ", new[] { "ff", "search" })]
+        [TestCase("ff\tsearch\r\nthird", new[] { "ff", "search", "third" })]
+        public void SplitActionKeyword_ReturnsDistinctKeywords(string input, string[] expected)
         {
-            var result = ActionKeywordHelper.SplitActionKeyword("  ff   search ff  ");
+            var result = ActionKeywordHelper.SplitActionKeyword(input);
 
-            Assert.That(result, Is.EqualTo(new[] { "ff", "search" }));
+            Assert.That(result, Is.EqualTo(expected));
         }
 
         [Test]
@@ -20,10 +21,11 @@ namespace Flow.Launcher.Test.Plugins
             Assert.That(ActionKeywordHelper.SplitActionKeyword(null), Is.Empty);
         }
 
-        [Test]
-        public void SplitActionKeyword_ReturnsEmptyForWhitespace()
+        [TestCase("   ")]
+        [TestCase("\t\r\n")]
+        public void SplitActionKeyword_ReturnsEmptyForWhitespace(string input)
         {
-            Assert.That(ActionKeywordHelper.SplitActionKeyword("   "), Is.Empty);
+            Assert.That(ActionKeywordHelper.SplitActionKeyword(input), Is.Empty);
         }
 
         [TestCase("ff search", "ff", true)]
