@@ -306,12 +306,15 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
                 return;
             }
 
-            var actionKeywordWindow = new ActionKeywordSetting(actionKeyword);
+            var actionKeywordWindow = new ActionKeywordSetting(actionKeyword, Settings);
 
             if (!(actionKeywordWindow.ShowDialog() ?? false))
             {
                 return;
             }
+
+            var newActionKeyword = string.Join(Query.ActionKeywordSeparator,
+                ActionKeywordHelper.SplitActionKeyword(actionKeywordWindow.ActionKeyword));
 
             switch (actionKeyword.Enabled, actionKeywordWindow.KeywordEnabled)
             {
@@ -321,10 +324,10 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
                 case (true, true):
                     // same keyword will have dialog result false
                     AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
-                    AddOrRemoveActionKeywords(actionKeywordWindow.ActionKeyword, remove: false);
+                    AddOrRemoveActionKeywords(newActionKeyword, remove: false);
                     break;
                 case (false, true):
-                    AddOrRemoveActionKeywords(actionKeywordWindow.ActionKeyword, remove: false);
+                    AddOrRemoveActionKeywords(newActionKeyword, remove: false);
                     break;
                 case (false, false):
                     // Keyword was disabled and remains disabled, but the keyword text was changed.
@@ -332,13 +335,13 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
                     break;
             }
 
-            (actionKeyword.Keyword, actionKeyword.Enabled) = (actionKeywordWindow.ActionKeyword, actionKeywordWindow.KeywordEnabled);
+            (actionKeyword.Keyword, actionKeyword.Enabled) = (newActionKeyword, actionKeywordWindow.KeywordEnabled);
 
         }
 
         private void AddOrRemoveActionKeywords(string keyword, bool remove = false)
         {
-            var keywords = ActionKeywordHelper.GetActionKeywords(keyword);
+            var keywords = ActionKeywordHelper.SplitActionKeyword(keyword);
             foreach (var actionKeyword in keywords)
             {
                 if (!remove)
