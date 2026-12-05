@@ -344,14 +344,10 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
             var keywords = ActionKeywordHelper.SplitActionKeyword(keyword);
             foreach (var actionKeyword in keywords)
             {
-                if (!remove)
-                {
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
-                }
-                else
-                {
+                if (remove)
                     Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
-                }
+                else
+                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
             }
         }
 
