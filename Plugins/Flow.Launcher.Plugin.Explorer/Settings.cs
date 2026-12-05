@@ -182,6 +182,38 @@ namespace Flow.Launcher.Plugin.Explorer
             FolderSearchActionKeyword,
             FileSearchActionKeyword,
         }
+        internal List<string> GetActiveKeywords(bool filterWildCard = false, ActionKeyword? current = null)
+        {
+            List<string> actions = new();
+
+            foreach (var action in Enum.GetValues<ActionKeyword>())
+            {
+                if (!GetActionKeywordEnabled(action))
+                    continue;
+
+                if (current != null && current == action)
+                {
+                    continue;
+                }
+
+                var keywordStr = GetActionKeyword(action);
+                var keywords = ActionKeywordHelper.SplitActionKeyword(keywordStr);
+
+                foreach (var keyword in keywords)
+                {
+                    if (string.IsNullOrEmpty(keyword))
+                        continue;
+
+                    if (filterWildCard && keyword == Query.GlobalPluginWildcardSign)
+                        continue;
+
+
+                    actions.Add(keyword);
+                }
+            }
+
+            return actions.Distinct().ToList();
+        }
 
         internal string GetActionKeyword(ActionKeyword actionKeyword) => actionKeyword switch
         {
