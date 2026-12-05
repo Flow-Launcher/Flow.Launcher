@@ -6,7 +6,7 @@ namespace Flow.Launcher.Plugin.SharedHelpers;
 /// <summary>
 /// Provides helpers for action keyword strings.
 /// </summary>
-public sealed class ActionKeywordHelper
+public static class ActionKeywordHelper
 {
     /// <summary>
     /// Splits a string of action keywords separated by <see cref="Query.ActionKeywordSeparator"/>
