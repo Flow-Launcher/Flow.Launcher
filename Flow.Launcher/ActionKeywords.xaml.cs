@@ -37,7 +37,7 @@ namespace Flow.Launcher
         {
             var oldActionKeywords = _plugin.Metadata.ActionKeywords;
 
-            var newActionKeywords = ActionKeywordHelper.GetActionKeywords(tbAction.Text);
+            var newActionKeywords = ActionKeywordHelper.SplitActionKeyword(tbAction.Text);
 
             newActionKeywords = newActionKeywords.Count > 0 ? newActionKeywords : new() { Query.GlobalPluginWildcardSign };
 
