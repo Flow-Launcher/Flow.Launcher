@@ -827,6 +827,9 @@ namespace Flow.Launcher.Infrastructure.DialogJump
             string path;
             lock (_lastExplorerLock)
             {
+                // No Explorer window has been seen yet, so look for one now
+                if (_lastExplorer == null && !RefreshLastExplorer()) return false;
+
                 path = _dialogJumpExplorers[_lastExplorer]?.GetExplorerPath();
             }
 
