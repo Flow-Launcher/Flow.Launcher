@@ -41,7 +41,9 @@ namespace Flow.Launcher.Test
             Assert.That(ServicePointManager.SecurityProtocol.HasFlag(SecurityProtocolType.Tls11), Is.False);
 #pragma warning restore SYSLIB0039
             Assert.That(ServicePointManager.SecurityProtocol.HasFlag(SecurityProtocolType.Tls12), Is.True);
-            Assert.That(ServicePointManager.SecurityProtocol.HasFlag(SecurityProtocolType.Tls13), Is.True);
+            Assert.That(
+                ServicePointManager.SecurityProtocol.HasFlag(SecurityProtocolType.Tls13),
+                Is.EqualTo(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)));
 #pragma warning restore SYSLIB0014
         }
     }
