@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -921,7 +921,8 @@ namespace Flow.Launcher.Plugin.PluginsManager
                 return false;
 
             // Windows strips trailing spaces and dots during path resolution (so ".. " resolves to "..").
-            if (string.IsNullOrEmpty(segment.TrimEnd(' ', '.')))
+            var trimmed = segment.TrimEnd(' ', '.');
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length != segment.Length)
                 return false;
 
             if (Path.IsPathRooted(segment))

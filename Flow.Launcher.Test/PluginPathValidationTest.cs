@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text.Json;
 using Flow.Launcher.Core.Plugin;
@@ -71,6 +71,8 @@ public class PluginPathValidationTest
     [TestCase("MyPlugin:stream", "1.0.0", false)]
     [TestCase("..", "1.0.0", false)]
     [TestCase(".. ", "1.0.0", false)]
+    [TestCase("MyPlugin ", "1.0.0", false)]
+    [TestCase("MyPlugin.", "1.0.0", false)]
     [TestCase(".", "1.0.0", false)]
     [TestCase("", "1.0.0", false)]
     [TestCase(null, "1.0.0", false)]
@@ -148,6 +150,56 @@ public class PluginPathValidationTest
             Assert.That(loaded, Is.Null);
             Assert.That(errorMessage, Is.Not.Null.And.Not.Empty);
         }
+    }
+
+    [Test]
+    public void TryLoadPluginMetadata_WhenIcoPathOmittedOrActionKeywordsEmpty_ReturnsNullWithoutThrowing()
+    {
+        var omittedIcoDir = Path.Combine(_tempRoot, "OmittedIcoPlugin");
+        Directory.CreateDirectory(omittedIcoDir);
+        File.WriteAllText(Path.Combine(omittedIcoDir, "plugin.py"), "# plugin");
+        File.WriteAllText(
+            Path.Combine(omittedIcoDir, "plugin.json"),
+            JsonSerializer.Serialize(new
+            {
+                ID = "1111111111",
+                Name = "OmittedIco",
+                Author = "Tester",
+                Version = "1.0.0",
+                Language = "python",
+                Description = "Missing IcoPath",
+                ExecuteFileName = "plugin.py",
+                ActionKeyword = "*"
+            }));
+
+        var omittedResult = PluginConfig.TryLoadPluginMetadata(omittedIcoDir, out var omittedError, out var omittedEx);
+        Assert.That(omittedResult, Is.Null);
+        Assert.That(omittedError, Is.Not.Null.And.Not.Empty);
+        Assert.That(omittedEx, Is.Not.Null);
+
+        var emptyKeywordsDir = Path.Combine(_tempRoot, "EmptyKeywordsPlugin");
+        Directory.CreateDirectory(Path.Combine(emptyKeywordsDir, "Images"));
+        File.WriteAllText(Path.Combine(emptyKeywordsDir, "plugin.py"), "# plugin");
+        File.WriteAllText(Path.Combine(emptyKeywordsDir, "Images", "icon.png"), "png");
+        File.WriteAllText(
+            Path.Combine(emptyKeywordsDir, "plugin.json"),
+            JsonSerializer.Serialize(new
+            {
+                ID = "2222222222",
+                Name = "EmptyKeywords",
+                Author = "Tester",
+                Version = "1.0.0",
+                Language = "python",
+                Description = "Empty ActionKeywords",
+                ExecuteFileName = "plugin.py",
+                IcoPath = @"Images\icon.png",
+                ActionKeywords = Array.Empty<string>()
+            }));
+
+        var emptyKwResult = PluginConfig.TryLoadPluginMetadata(emptyKeywordsDir, out var emptyKwError, out var emptyKwEx);
+        Assert.That(emptyKwResult, Is.Null);
+        Assert.That(emptyKwError, Is.Not.Null.And.Not.Empty);
+        Assert.That(emptyKwEx, Is.Not.Null);
     }
 
     [TestCase("python", "SamplePlugin", "SamplePlugin.Assembly", true)]

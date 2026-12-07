@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -234,11 +234,20 @@ namespace Flow.Launcher.Core.Plugin
                 return null;
             }
 
-            metadata.PluginDirectory = pluginDirectory;
-            // for plugins which doesn't has ActionKeywords key
-            metadata.ActionKeywords ??= new List<string> { metadata.ActionKeyword };
-            // for plugin still use old ActionKeyword
-            metadata.ActionKeyword = metadata.ActionKeywords?[0];
+            try
+            {
+                metadata.PluginDirectory = pluginDirectory;
+                // for plugins which doesn't has ActionKeywords key
+                metadata.ActionKeywords ??= new List<string> { metadata.ActionKeyword };
+                // for plugin still use old ActionKeyword
+                metadata.ActionKeyword = metadata.ActionKeywords?[0];
+            }
+            catch (Exception e)
+            {
+                errorMessage = $"Invalid plugin metadata for config <{configPath}>";
+                exception = e;
+                return null;
+            }
 
             if (!AllowedLanguage.IsAllowed(metadata.Language))
             {
