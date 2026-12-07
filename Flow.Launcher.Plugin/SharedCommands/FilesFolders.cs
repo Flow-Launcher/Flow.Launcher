@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -428,7 +428,7 @@ namespace Flow.Launcher.Plugin.SharedCommands
         public static bool PathContains(string parentPath, string subPath, bool allowEqual = false)
         {
             // Missing Windows special folders return an empty path, not the drive root.
-            if (string.IsNullOrEmpty(parentPath)) return false;
+            if (string.IsNullOrEmpty(parentPath) || string.IsNullOrEmpty(subPath)) return false;
 
             var rel = Path.GetRelativePath(parentPath.EnsureTrailingSlash(), subPath);
             return (rel != "." || allowEqual)

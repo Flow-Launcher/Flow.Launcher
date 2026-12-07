@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
@@ -177,10 +177,30 @@ namespace Flow.Launcher.Core.Plugin
 
         private static PluginMetadata GetPluginMetadata(string pluginDirectory)
         {
+            var metadata = TryLoadPluginMetadata(pluginDirectory, out var errorMessage, out var exception);
+            if (metadata == null && errorMessage != null)
+            {
+                if (exception != null)
+                    PublicApi.Instance.LogException(ClassName, errorMessage, exception);
+                else
+                    PublicApi.Instance.LogError(ClassName, errorMessage);
+            }
+
+            return metadata;
+        }
+
+        internal static PluginMetadata TryLoadPluginMetadata(
+            string pluginDirectory,
+            out string errorMessage,
+            out Exception exception)
+        {
+            errorMessage = null;
+            exception = null;
+
             string configPath = Path.Combine(pluginDirectory, Constant.PluginMetadataFileName);
             if (!File.Exists(configPath))
             {
-                PublicApi.Instance.LogError(ClassName, $"Didn't find config file <{configPath}>");
+                errorMessage = $"Didn't find config file <{configPath}>";
                 return null;
             }
 
@@ -188,27 +208,47 @@ namespace Flow.Launcher.Core.Plugin
             try
             {
                 metadata = JsonSerializer.Deserialize<PluginMetadata>(File.ReadAllText(configPath));
-                metadata.PluginDirectory = pluginDirectory;
-                // for plugins which doesn't has ActionKeywords key
-                metadata.ActionKeywords ??= new List<string> { metadata.ActionKeyword };
-                // for plugin still use old ActionKeyword
-                metadata.ActionKeyword = metadata.ActionKeywords?[0];
+                if (metadata == null)
+                {
+                    errorMessage = $"Invalid json for config <{configPath}>";
+                    return null;
+                }
             }
             catch (Exception e)
             {
-                PublicApi.Instance.LogException(ClassName, $"Invalid json for config <{configPath}>", e);
+                errorMessage = $"Invalid json for config <{configPath}>";
+                exception = e;
                 return null;
             }
 
+            if (!PluginPathValidator.TryResolveContainedPath(pluginDirectory, metadata.ExecuteFileName, out _))
+            {
+                errorMessage = $"Invalid execute file path <{metadata.ExecuteFileName}> for config <{configPath}>";
+                return null;
+            }
+
+            if (!string.IsNullOrEmpty(metadata.IcoPath)
+                && !PluginPathValidator.TryResolveContainedPath(pluginDirectory, metadata.IcoPath, out _))
+            {
+                errorMessage = $"Invalid icon path <{metadata.IcoPath}> for config <{configPath}>";
+                return null;
+            }
+
+            metadata.PluginDirectory = pluginDirectory;
+            // for plugins which doesn't has ActionKeywords key
+            metadata.ActionKeywords ??= new List<string> { metadata.ActionKeyword };
+            // for plugin still use old ActionKeyword
+            metadata.ActionKeyword = metadata.ActionKeywords?[0];
+
             if (!AllowedLanguage.IsAllowed(metadata.Language))
             {
-                PublicApi.Instance.LogError(ClassName, $"Invalid language <{metadata.Language}> for config <{configPath}>");
+                errorMessage = $"Invalid language <{metadata.Language}> for config <{configPath}>";
                 return null;
             }
 
             if (!File.Exists(metadata.ExecuteFilePath))
             {
-                PublicApi.Instance.LogError(ClassName, $"Execute file path didn't exist <{metadata.ExecuteFilePath}> for conifg <{configPath}");
+                errorMessage = $"Execute file path didn't exist <{metadata.ExecuteFilePath}> for conifg <{configPath}";
                 return null;
             }
 

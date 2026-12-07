@@ -1,4 +1,4 @@
-﻿using Flow.Launcher.Plugin.SharedCommands;
+using Flow.Launcher.Plugin.SharedCommands;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System.IO;
@@ -60,6 +60,16 @@ namespace Flow.Launcher.Test
         {
             var path = Path.GetFullPath("foo");
             ClassicAssert.IsFalse(FilesFolders.PathContains(parentPath, path, allowEqual));
+        }
+
+        [TestCase(null, false)]
+        [TestCase("", false)]
+        [TestCase(null, true)]
+        [TestCase("", true)]
+        public void GivenMissingSubPath_WhenCheckPathContains_ThenShouldNotContainPath(string subPath, bool allowEqual)
+        {
+            var parentPath = Path.GetFullPath("foo");
+            ClassicAssert.IsFalse(FilesFolders.PathContains(parentPath, subPath, allowEqual));
         }
 
         [TestCase(@"c:\foo\plugin.zip", true)]
