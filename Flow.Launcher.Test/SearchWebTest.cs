@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Flow.Launcher.Plugin.SharedCommands;
 using NUnit.Framework;
 
@@ -34,11 +34,12 @@ public class SearchWebTest
         var args = SearchWeb.BuildBrowserTabArguments(
             "https://example.com/a --gpu-launcher=calc.exe",
             inPrivate: true,
-            privateArg: "--incognito");
+            privateArg: "--incognito",
+            extraArgs: "--profile-directory=Default");
 
         Assert.That(
             args,
-            Is.EqualTo("--incognito \"https://example.com/a --gpu-launcher=calc.exe\""));
+            Is.EqualTo("--incognito --profile-directory=Default \"https://example.com/a --gpu-launcher=calc.exe\""));
     }
 
     [Test]
@@ -58,6 +59,7 @@ public class SearchWebTest
     [TestCase("  -headless")]
     [TestCase("https://example.com\r\n--headless")]
     [TestCase("https://example.com\0")]
+    [TestCase("\r\n")]
     public void FormatUrlArgument_RejectsOptionPrefixAndControlChars(string maliciousUrl)
     {
         Assert.Throws<ArgumentException>(() => SearchWeb.FormatUrlArgument(maliciousUrl));

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -161,11 +161,11 @@ namespace Flow.Launcher.Plugin.SharedCommands
 
         internal static string FormatUrlArgument(string url)
         {
+            if (url is not null && url.Any(char.IsControl))
+                throw new ArgumentException("URL contains invalid control characters.", nameof(url));
+
             if (string.IsNullOrWhiteSpace(url))
                 return string.Empty;
-
-            if (url.Any(char.IsControl))
-                throw new ArgumentException("URL contains invalid control characters.", nameof(url));
 
             var trimmed = url.Trim();
             if (trimmed.StartsWith('-'))
