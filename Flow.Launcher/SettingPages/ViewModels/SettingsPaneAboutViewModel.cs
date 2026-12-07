@@ -374,20 +374,23 @@ public partial class SettingsPaneAboutViewModel : BaseModel
         return GetCacheDir().EnumerateFiles("*", SearchOption.AllDirectories).ToList();
     }
 
-    private static string BytesToReadableString(long bytes)
+    internal static string BytesToReadableString(long bytes)
     {
         const int scale = 1024;
-        string[] orders = { "GB", "MB", "KB", "B" };
-        long max = (long)Math.Pow(scale, orders.Length - 1);
+        string[] orders = { "B", "KB", "MB", "GB" };
+        var orderIndex = 0;
+        long max = 1;
 
-        foreach (string order in orders)
+        if (bytes <= 0) return "0 B";
+
+        while (orderIndex < orders.Length - 1 &&
+               decimal.Round(decimal.Divide(bytes, max), 2) >= scale)
         {
-            if (bytes > max) return $"{decimal.Divide(bytes, max):##.##} {order}";
-
-            max /= scale;
+            max *= scale;
+            orderIndex++;
         }
 
-        return "0 B";
+        return $"{decimal.Divide(bytes, max):##.##} {orders[orderIndex]}";
     }
     
     public string SettingWindowFont
