@@ -20,14 +20,14 @@ namespace Flow.Launcher.Plugin.WebSearch
         internal static string DefaultImagesDirectory;
         internal static string CustomImagesDirectory;
 
-        private readonly int scoreStandard = 50;
+        private const int scoreStandard = 50;
 
-        private readonly int scoreSuggestions = 49;
+        private const int scoreSuggestions = scoreStandard - 1;
 
         // Bonus applied to results of the search source that matches the typed action keyword.
         // It must be greater than the gap between scoreStandard and scoreSuggestions, otherwise
         // a global action keyword result outranks specific action keyword suggestions.
-        private const int ActionKeywordScoreBonus = 2;
+        private const int ActionKeywordScoreBonus = scoreStandard - scoreSuggestions + 1;
 
         private readonly string SearchSourceGlobalPluginWildCardSign = "*";
 
