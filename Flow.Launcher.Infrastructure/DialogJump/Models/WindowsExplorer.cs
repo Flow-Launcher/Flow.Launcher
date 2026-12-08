@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Flow.Launcher.Plugin;
@@ -215,8 +216,12 @@ namespace Flow.Launcher.Infrastructure.DialogJump.Models
             return NormalizeLocation(path);
         }
 
-        private static string NormalizeLocation(string location)
+        internal static string NormalizeLocation(string location)
         {
+            // LocationURL can be a file URL (file:///C:/Program%20Files, file://server/share), which dialogs cannot navigate to
+            if (location.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                return TryGetPathFromFileUrl(location, out var path) ? path : null;
+
             if (location.IndexOf('%') > -1)
                 location = Environment.ExpandEnvironmentVariables(location);
 
@@ -229,6 +234,26 @@ namespace Flow.Launcher.Infrastructure.DialogJump.Models
             location = location.Trim(' ', '/', '\\', '\n', '\'', '"');
 
             return location.Replace('/', '\\');
+        }
+
+        private static unsafe bool TryGetPathFromFileUrl(string url, out string path)
+        {
+            // Explorer reports e.g. "ü" as %FC rather than UTF-8 (%C3%BC), which Uri.LocalPath leaves undecoded,
+            // so use the shell's own conversion
+            path = null;
+            if (PInvoke.PathCreateFromUrlAlloc(url, out var pathPtr, 0).Failed) return false;
+
+            try
+            {
+                path = pathPtr.ToString();
+            }
+            finally
+            {
+                PInvoke.LocalFree((HLOCAL)pathPtr.Value);
+            }
+
+            // Reject drive-relative results such as \E$\a, which would resolve against the current drive
+            return !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path);
         }
 
         #endregion
