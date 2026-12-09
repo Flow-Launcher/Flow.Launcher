@@ -60,10 +60,7 @@ namespace Flow.Launcher.Plugin.SharedCommands
             var browser = string.IsNullOrEmpty(browserExecutableName) ? "chrome" : browserPath;
 
             // Internet Explorer will open url in new browser window, and does not take the --new-window parameter
-            var browserArguments = (browserExecutableName == "iexplore.exe" ? "" : "--new-window ")
-                                   + (inPrivate ? $"{privateArg} " : "")
-                                   + (string.IsNullOrWhiteSpace(extraArgs) ? "" : $"{extraArgs} ")
-                                   + url;
+            var browserArguments = BuildBrowserWindowArguments(url, browserExecutableName, inPrivate, privateArg, extraArgs);
 
             var psi = new ProcessStartInfo
             {
@@ -110,12 +107,11 @@ namespace Flow.Launcher.Plugin.SharedCommands
                 if (!string.IsNullOrEmpty(browserPath))
                 {
                     psi.FileName = browserPath;
-                    psi.Arguments = (inPrivate ? $"{privateArg} " : "")
-                                    + (string.IsNullOrWhiteSpace(extraArgs) ? "" : $"{extraArgs} ")
-                                    + url;
+                    psi.Arguments = BuildBrowserTabArguments(url, inPrivate, privateArg, extraArgs);
                 }
                 else
                 {
+                    FormatUrlArgument(url);
                     psi.FileName = url;
                 }
 
@@ -137,6 +133,59 @@ namespace Flow.Launcher.Plugin.SharedCommands
                     throw; // Re-throw the exception if we cannot open the URL in the default browser
                 }
             }
+        }
+
+        internal static string BuildBrowserWindowArguments(
+            string url,
+            string browserExecutableName,
+            bool inPrivate = false,
+            string privateArg = "",
+            string extraArgs = "")
+        {
+            var prefix = (browserExecutableName == "iexplore.exe" ? "" : "--new-window ")
+                         + (inPrivate ? $"{privateArg} " : "")
+                         + (string.IsNullOrWhiteSpace(extraArgs) ? "" : $"{extraArgs} ");
+            return prefix + FormatUrlArgument(url);
+        }
+
+        internal static string BuildBrowserTabArguments(
+            string url,
+            bool inPrivate = false,
+            string privateArg = "",
+            string extraArgs = "")
+        {
+            var prefix = (inPrivate ? $"{privateArg} " : "")
+                         + (string.IsNullOrWhiteSpace(extraArgs) ? "" : $"{extraArgs} ");
+            return prefix + FormatUrlArgument(url);
+        }
+
+        internal static string FormatUrlArgument(string url)
+        {
+            if (url is not null && url.Any(char.IsControl))
+                throw new ArgumentException("URL contains invalid control characters.", nameof(url));
+
+            if (string.IsNullOrWhiteSpace(url))
+                return string.Empty;
+
+            var trimmed = url.Trim();
+            if (trimmed.StartsWith('-'))
+                throw new ArgumentException("URL cannot start with '-'.", nameof(url));
+
+            // Encode quotes so Windows argv parsing cannot close the quoted URL early,
+            // and double trailing backslashes so they do not escape the closing quote.
+            var safeUrl = trimmed.Replace("\"", "%22");
+            var trailingBackslashes = 0;
+            for (var i = safeUrl.Length - 1; i >= 0 && safeUrl[i] == '\\'; i--)
+            {
+                trailingBackslashes++;
+            }
+
+            if (trailingBackslashes > 0)
+            {
+                safeUrl += new string('\\', trailingBackslashes);
+            }
+
+            return $"\"{safeUrl}\"";
         }
     }
 }
