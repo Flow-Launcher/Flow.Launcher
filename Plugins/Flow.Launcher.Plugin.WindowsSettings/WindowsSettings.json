@@ -88,6 +88,9 @@
     "Name": "AppsAndFeatures",
     "Area": "Apps",
     "Type": "AppSettingsApp",
+    "AltNames": [
+      "Uninstall"
+    ],
     "Command": "ms-settings:appsfeatures",
     "IconGlyph": {
       "Glyph": "\ue71d",
