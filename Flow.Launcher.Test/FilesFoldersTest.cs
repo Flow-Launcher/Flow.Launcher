@@ -62,6 +62,16 @@ namespace Flow.Launcher.Test
             ClassicAssert.IsFalse(FilesFolders.PathContains(parentPath, path, allowEqual));
         }
 
+        [TestCase(null, false)]
+        [TestCase("", false)]
+        [TestCase(null, true)]
+        [TestCase("", true)]
+        public void GivenMissingSubPath_WhenCheckPathContains_ThenShouldNotContainPath(string subPath, bool allowEqual)
+        {
+            var parentPath = Path.GetFullPath("foo");
+            ClassicAssert.IsFalse(FilesFolders.PathContains(parentPath, subPath, allowEqual));
+        }
+
         [TestCase(@"c:\foo\plugin.zip", true)]
         [TestCase(@"c:\foo\plugin.ZIP", true)]
         [TestCase(@"c:\foo\plugin.Zip", true)]
