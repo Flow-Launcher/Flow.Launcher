@@ -22,8 +22,9 @@ namespace Flow.Launcher.Infrastructure.Http
         {
             // need to be added so it would work on a win10 machine
             ServicePointManager.Expect100Continue = true;
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls
-                | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
+            ServicePointManager.SecurityProtocol = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                ? SecurityProtocolType.Tls12 | SecurityProtocolType.Tls13
+                : SecurityProtocolType.Tls12;
 
             client.DefaultRequestHeaders.Add("User-Agent", UserAgent);
             HttpClient.DefaultProxy = WebProxy;
