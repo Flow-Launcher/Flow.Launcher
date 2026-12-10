@@ -17,6 +17,10 @@ namespace Flow.Launcher.Core.ExternalPlugins
     {
         private static readonly string ClassName = nameof(CommunityPluginSource);
 
+        internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(15);
+
+        internal TimeSpan RequestTimeout { get; init; } = DefaultRequestTimeout;
+
         private string latestEtag = "";
 
         private List<UserPlugin> plugins = [];
@@ -38,20 +42,31 @@ namespace Flow.Launcher.Core.ExternalPlugins
         {
             PublicApi.Instance.LogInfo(ClassName, $"Loading plugins from {ManifestFileUrl}");
 
-            var request = new HttpRequestMessage(HttpMethod.Get, ManifestFileUrl);
+            using var request = new HttpRequestMessage(HttpMethod.Get, ManifestFileUrl);
 
             request.Headers.Add("If-None-Match", latestEtag);
 
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeoutCts.CancelAfter(RequestTimeout);
+
             try
             {
-                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
+                timeoutCts.Token.ThrowIfCancellationRequested();
 
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
-                    plugins = await response.Content
-                        .ReadFromJsonAsync<List<UserPlugin>>(PluginStoreItemSerializationOption, cancellationToken: token)
+                    var fetchedPlugins = await response.Content
+                        .ReadFromJsonAsync<List<UserPlugin>>(PluginStoreItemSerializationOption, cancellationToken: timeoutCts.Token)
                         .ConfigureAwait(false);
+                    if (fetchedPlugins == null)
+                    {
+                        PublicApi.Instance.LogWarn(ClassName, $"Failed to deserialize plugins from {ManifestFileUrl}.");
+                        return null;
+                    }
+
+                    plugins = fetchedPlugins;
                     latestEtag = response.Headers.ETag?.Tag;
 
                     PublicApi.Instance.LogInfo(ClassName, $"Loaded {plugins.Count} plugins from {ManifestFileUrl}");
@@ -73,9 +88,8 @@ namespace Flow.Launcher.Core.ExternalPlugins
                 PublicApi.Instance.LogDebug(ClassName, $"Fetching from {ManifestFileUrl} was cancelled by caller.");
                 return null;
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
-                // Likely an HttpClient timeout or external cancellation not requested by our token
                 PublicApi.Instance.LogWarn(ClassName, $"Fetching from {ManifestFileUrl} timed out.");
                 return null;
             }

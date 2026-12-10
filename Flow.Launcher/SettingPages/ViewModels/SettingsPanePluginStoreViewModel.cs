@@ -113,10 +113,8 @@ public partial class SettingsPanePluginStoreViewModel : BaseModel
     [RelayCommand]
     private async Task RefreshExternalPluginsAsync()
     {
-        if (await App.API.UpdatePluginManifestAsync())
-        {
-            OnPropertyChanged(nameof(ExternalPlugins));
-        }
+        await App.API.UpdatePluginManifestAsync();
+        OnPropertyChanged(nameof(ExternalPlugins));
     }
 
     [RelayCommand]

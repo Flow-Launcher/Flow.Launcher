@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,12 +22,16 @@ namespace Flow.Launcher.Core.ExternalPlugins
                 .Select(url => new CommunityPluginSource(url))
                 .ToList();
 
+        internal TimeSpan RequestTimeout
+        {
+            init => pluginSources = pluginSources
+                .Select(source => source with { RequestTimeout = value })
+                .ToList();
+        }
+
         public async Task<List<UserPlugin>> FetchAsync(CancellationToken token, bool onlyFromPrimaryUrl = false)
         {
-            // we create a new cancellation token source linked to the given token.
-            // Once any of the http requests completes successfully, we call cancel
-            // to stop the rest of the running http requests.
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
 
             var tasks = onlyFromPrimaryUrl
                 ? new() { pluginSources.Last().FetchAsync(cts.Token) }
@@ -41,7 +46,7 @@ namespace Flow.Launcher.Core.ExternalPlugins
                 if (completedTask.IsCompletedSuccessfully)
                 {
                     var result = await completedTask;
-                    if (result != null)
+                    if (result is { Count: > 0 } && pluginResults.Count == 0)
                     {
                         // one of the requests completed successfully; keep its results
                         // and cancel the remaining http requests.
