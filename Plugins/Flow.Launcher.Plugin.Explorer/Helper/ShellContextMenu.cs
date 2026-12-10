@@ -532,9 +532,6 @@ namespace Peter
                     this.Handle,
                     IntPtr.Zero);
 
-                DestroyMenu(pMenu);
-                pMenu = IntPtr.Zero;
-
                 if (nSelected != 0)
                 {
                     InvokeCommand(_oContextMenu, nSelected, _strParentFolder, pointScreen);
