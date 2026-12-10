@@ -31,7 +31,7 @@ public partial class SettingsPanePluginStore
         }
         UpdateCategoryGrouping();
         _viewModel.PropertyChanged += ViewModel_PropertyChanged;
-        _ = _viewModel.RefreshExternalPluginsCommand.ExecuteAsync(null);
+        _viewModel.EnsureExternalPluginsLoaded();
         base.OnNavigatedTo(e);
     }
 
