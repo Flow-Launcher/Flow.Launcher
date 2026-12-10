@@ -226,6 +226,50 @@ public class CommunityPluginSourceTest
         Assert.That(thirdRequestHeaders, Does.Contain("If-None-Match: \"v1\""));
     }
 
+    [Test]
+    public async Task FetchAsync_WhenResponseBodyIsEmptyArray_PreservesCachedPluginsAndReturnsNullAsync()
+    {
+        const string manifestJson =
+            """[{"ID":"cached-plugin-id","Name":"Cached Plugin","Version":"1.0.0"}]""";
+
+        var requestIndex = 0;
+        string thirdRequestHeaders = null;
+        await using var server = new LoopbackHttpServer(responseFactory: requestHeaders =>
+        {
+            var current = Interlocked.Increment(ref requestIndex);
+            return current switch
+            {
+                1 => new HttpTestResponse(HttpStatusCode.OK, manifestJson, "\"v1\""),
+                2 => new HttpTestResponse(HttpStatusCode.OK, "[]", "\"v2\""),
+                _ => CaptureAndReturnNotModified(requestHeaders)
+            };
+
+            HttpTestResponse CaptureAndReturnNotModified(string headers)
+            {
+                thirdRequestHeaders = headers;
+                return new HttpTestResponse(HttpStatusCode.NotModified, null, null);
+            }
+        });
+
+        var source = new CommunityPluginSource(server.Url)
+        {
+            RequestTimeout = TimeSpan.FromSeconds(5)
+        };
+
+        var initialPlugins = await source.FetchAsync(CancellationToken.None);
+        Assert.That(initialPlugins, Has.Count.EqualTo(1));
+        Assert.That(initialPlugins[0].ID, Is.EqualTo("cached-plugin-id"));
+
+        var emptyBodyResult = await source.FetchAsync(CancellationToken.None);
+        Assert.That(emptyBodyResult, Is.Null);
+
+        var cachedPlugins = await source.FetchAsync(CancellationToken.None);
+        Assert.That(cachedPlugins, Has.Count.EqualTo(1));
+        Assert.That(cachedPlugins[0].ID, Is.EqualTo("cached-plugin-id"));
+        Assert.That(thirdRequestHeaders, Does.Contain("If-None-Match: \"v1\""));
+        Assert.That(thirdRequestHeaders, Does.Not.Contain("If-None-Match: \"v2\""));
+    }
+
     private sealed record HttpTestResponse(HttpStatusCode StatusCode, string Body, string ETag);
 
     private sealed class LoopbackHttpServer : IAsyncDisposable

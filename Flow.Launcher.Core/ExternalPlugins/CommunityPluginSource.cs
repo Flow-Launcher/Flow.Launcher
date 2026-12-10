@@ -60,9 +60,9 @@ namespace Flow.Launcher.Core.ExternalPlugins
                     var fetchedPlugins = await response.Content
                         .ReadFromJsonAsync<List<UserPlugin>>(PluginStoreItemSerializationOption, cancellationToken: timeoutCts.Token)
                         .ConfigureAwait(false);
-                    if (fetchedPlugins == null)
+                    if (fetchedPlugins is not { Count: > 0 })
                     {
-                        PublicApi.Instance.LogWarn(ClassName, $"Failed to deserialize plugins from {ManifestFileUrl}.");
+                        PublicApi.Instance.LogWarn(ClassName, $"Failed to load valid plugins from {ManifestFileUrl}.");
                         return null;
                     }
 
