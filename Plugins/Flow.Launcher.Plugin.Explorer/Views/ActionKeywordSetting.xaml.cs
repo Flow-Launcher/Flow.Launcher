@@ -49,7 +49,7 @@ namespace Flow.Launcher.Plugin.Explorer.Views
         private void OnDoneButtonClick(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrWhiteSpace(ActionKeyword))
-                ActionKeyword = Query.GlobalPluginWildcardSign;
+                SetProperty(ref actionKeyword, Query.GlobalPluginWildcardSign, nameof(ActionKeyword));
 
             if (CurrentActionKeyword.Keyword == ActionKeyword && CurrentActionKeyword.Enabled == KeywordEnabled)
             {
