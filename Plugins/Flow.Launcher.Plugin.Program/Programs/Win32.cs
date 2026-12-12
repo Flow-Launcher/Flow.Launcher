@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 using Flow.Launcher.Plugin.Program.Logger;
@@ -454,7 +455,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
         }
 
         private static IEnumerable<string> EnumerateProgramsInDir(string directory, string[] suffixes,
-            bool recursive = true)
+            bool recursive = true, Action onDirectorySkipped = null)
         {
             if (!Directory.Exists(directory))
                 yield break;
@@ -462,13 +463,16 @@ namespace Flow.Launcher.Plugin.Program.Programs
             // Walk the tree one directory at a time so that a single directory that cannot be opened
             // (broken junction/symlink, drive removed, permissions changed mid-scan, path too long, ...)
             // only skips that directory instead of failing the whole program index.
+            // IgnoreInaccessible is intentionally false so that inaccessible directories enter the
+            // catch block below, get logged, and are still isolated from the rest of the scan.
             var options = new EnumerationOptions
             {
-                IgnoreInaccessible = true,
+                IgnoreInaccessible = false,
                 RecurseSubdirectories = false,
                 AttributesToSkip = FileAttributes.Hidden | FileAttributes.System
             };
 
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var pending = new Stack<string>();
             pending.Push(directory);
 
@@ -476,7 +480,13 @@ namespace Flow.Launcher.Plugin.Program.Programs
             {
                 var current = pending.Pop();
 
+                if (!visited.Add(GetVisitedKey(current)))
+                {
+                    continue;
+                }
+
                 List<string> files = null;
+                var directoryFailed = false;
                 try
                 {
                     files = Directory.EnumerateFiles(current, "*", options)
@@ -485,8 +495,15 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 }
                 catch (Exception e) when (IsSkippableEnumerationException(e))
                 {
+                    directoryFailed = true;
+                    onDirectorySkipped?.Invoke();
                     ProgramLogger.LogException($"|Win32|EnumerateProgramsInDir|{current}" +
                                                $"|Skipping directory that cannot be enumerated: {current}", e);
+                }
+
+                if (directoryFailed)
+                {
+                    continue;
                 }
 
                 if (files != null)
@@ -509,6 +526,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 }
                 catch (Exception e) when (IsSkippableEnumerationException(e))
                 {
+                    onDirectorySkipped?.Invoke();
                     ProgramLogger.LogException($"|Win32|EnumerateProgramsInDir|{current}" +
                                                $"|Skipping sub directories that cannot be enumerated: {current}", e);
                 }
@@ -522,6 +540,29 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 {
                     pending.Push(subDirectory);
                 }
+            }
+        }
+
+        private static string GetVisitedKey(string path)
+        {
+            try
+            {
+                var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                {
+                    var target = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true);
+                    if (target != null)
+                    {
+                        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(target.FullName));
+                    }
+                }
+
+                return normalized;
+            }
+            catch (Exception e) when (IsSkippableEnumerationException(e) || e is ArgumentException || e is NotSupportedException)
+            {
+                // Fall back to the raw path so the enumeration step below logs and skips it.
+                return path;
             }
         }
 
@@ -546,21 +587,22 @@ namespace Flow.Launcher.Plugin.Program.Programs
         }
 
         private static IEnumerable<Win32> UnregisteredPrograms(List<string> directories, string[] suffixes,
-            string[] protocols)
+            string[] protocols, Action onDirectorySkipped = null)
         {
             // Disabled custom sources are not in DisabledProgramSources
             var paths = directories.AsParallel()
-                .SelectMany(s => EnumerateProgramsInDir(s, suffixes));
+                .SelectMany(s => EnumerateProgramsInDir(s, suffixes, recursive: true, onDirectorySkipped));
 
             // Remove disabled programs in DisabledProgramSources
             var programs = ExceptDisabledSource(paths).Select(x => GetProgramFromPath(x, protocols));
             return programs;
         }
 
-        private static IEnumerable<Win32> StartMenuPrograms(string[] suffixes, string[] protocols)
+        private static IEnumerable<Win32> StartMenuPrograms(string[] suffixes, string[] protocols,
+            Action onDirectorySkipped = null)
         {
             var allPrograms = GetStartMenuPaths()
-                .SelectMany(p => EnumerateProgramsInDir(p, suffixes))
+                .SelectMany(p => EnumerateProgramsInDir(p, suffixes, recursive: true, onDirectorySkipped))
                 .Distinct();
 
             var startupPaths = GetStartupPaths();
@@ -572,7 +614,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
         }
 
         private static IEnumerable<Win32> PATHPrograms(string[] suffixes, string[] protocols,
-            List<string> commonParents)
+            List<string> commonParents, Action onDirectorySkipped = null)
         {
             var pathEnv = Environment.GetEnvironmentVariable("Path");
             if (String.IsNullOrEmpty(pathEnv))
@@ -584,7 +626,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
 
             var toFilter = paths.Where(x => commonParents.All(parent => !FilesFolders.PathContains(parent, x)))
                 .AsParallel()
-                .SelectMany(p => EnumerateProgramsInDir(p, suffixes, recursive: false));
+                .SelectMany(p => EnumerateProgramsInDir(p, suffixes, recursive: false, onDirectorySkipped));
 
             var programs = ExceptDisabledSource(toFilter.Distinct())
                 .Select(x => GetProgramFromPath(x, protocols));
@@ -732,8 +774,13 @@ namespace Flow.Launcher.Plugin.Program.Programs
         }
 
 
-        public static Win32[] All(Settings settings)
+        public static Win32[] All(Settings settings) => All(settings, out _);
+
+        public static Win32[] All(Settings settings, out bool hadSourceFailure)
         {
+            var failureFlag = 0;
+            Action markFailure = () => Interlocked.Exchange(ref failureFlag, 1);
+
             try
             {
                 var programs = new List<Win32>();
@@ -750,6 +797,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 }
                 catch (Exception e)
                 {
+                    markFailure();
                     ProgramLogger.LogException("|Win32|All|GetCommonParents|Failed to resolve the configured program sources", e);
                     commonParents = new List<string>();
                 }
@@ -757,21 +805,24 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 // Index every source independently so that a failing source (for example a broken
                 // junction inside a custom program source) cannot empty the whole program index.
                 AddPrograms(programs, "UnregisteredPrograms",
-                    () => UnregisteredPrograms(commonParents, suffixes, protocols));
+                    () => UnregisteredPrograms(commonParents, suffixes, protocols, markFailure), markFailure);
 
                 if (settings.EnableRegistrySource)
                 {
-                    AddPrograms(autoIndexPrograms, "AppPathsPrograms", () => AppPathsPrograms(suffixes, protocols));
+                    AddPrograms(autoIndexPrograms, "AppPathsPrograms",
+                        () => AppPathsPrograms(suffixes, protocols), markFailure);
                 }
 
                 if (settings.EnableStartMenuSource)
                 {
-                    AddPrograms(autoIndexPrograms, "StartMenuPrograms", () => StartMenuPrograms(suffixes, protocols));
+                    AddPrograms(autoIndexPrograms, "StartMenuPrograms",
+                        () => StartMenuPrograms(suffixes, protocols, markFailure), markFailure);
                 }
 
                 if (settings.EnablePathSource)
                 {
-                    AddPrograms(programs, "PATHPrograms", () => PATHPrograms(suffixes, protocols, commonParents));
+                    AddPrograms(programs, "PATHPrograms",
+                        () => PATHPrograms(suffixes, protocols, commonParents, markFailure), markFailure);
                 }
 
                 Win32[] hashedPrograms;
@@ -781,10 +832,12 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 }
                 catch (Exception e)
                 {
+                    markFailure();
                     ProgramLogger.LogException("|Win32|All|ProgramsHasher|Failed to de-duplicate the indexed programs", e);
                     hashedPrograms = autoIndexPrograms.ToArray();
                 }
 
+                hadSourceFailure = Volatile.Read(ref failureFlag) != 0;
                 return programs.Concat(hashedPrograms).Where(x => x.Valid).Distinct().ToArray();
             }
 #if DEBUG //This is to make developer aware of any unhandled exception and add in handling.
@@ -798,13 +851,14 @@ namespace Flow.Launcher.Plugin.Program.Programs
             catch (Exception e)
             {
                 ProgramLogger.LogException("|Win32|All|Not available|An unexpected error occurred", e);
-
+                hadSourceFailure = true;
                 return Array.Empty<Win32>();
             }
 #endif
         }
 
-        private static void AddPrograms(List<Win32> programs, string sourceName, Func<IEnumerable<Win32>> source)
+        private static void AddPrograms(List<Win32> programs, string sourceName,
+            Func<IEnumerable<Win32>> source, Action onFailure)
         {
             try
             {
@@ -812,6 +866,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
             }
             catch (Exception e)
             {
+                onFailure?.Invoke();
                 ProgramLogger.LogException($"|Win32|All|{sourceName}" +
                                            $"|Failed to index {sourceName}, continuing with the remaining program sources", e);
             }
