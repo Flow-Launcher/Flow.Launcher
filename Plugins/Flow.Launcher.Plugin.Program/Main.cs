@@ -344,7 +344,18 @@ namespace Flow.Launcher.Plugin.Program
             await _win32sLock.WaitAsync();
             try
             {
-                var win32S = Win32.All(_settings);
+                var win32S = Win32.All(_settings, out var hadSourceFailure);
+
+                if (win32S.Length == 0 && hadSourceFailure && _win32s.Count > 0)
+                {
+                    // Keep the previously indexed programs only when indexing actually failed and
+                    // returned nothing; a clean empty scan (for example when all sources are disabled)
+                    // should still clear the cache.
+                    Context.API.LogWarn(ClassName,
+                        $"Win32 indexing returned no programs after encountering errors, keeping the {_win32s.Count} previously indexed programs");
+                    return;
+                }
+
                 _win32s.Clear();
                 foreach (var win32 in win32S)
                 {
