@@ -319,11 +319,11 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
             switch (actionKeyword.Enabled, actionKeywordWindow.KeywordEnabled)
             {
                 case (true, false):
-                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true, current: actionKeyword.KeywordProperty);
                     break;
                 case (true, true):
                     // same keyword will have dialog result false
-                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true );
+                    AddOrRemoveActionKeywords(actionKeyword.Keyword, remove: true, current: actionKeyword.KeywordProperty);
                     AddOrRemoveActionKeywords(newActionKeyword, remove: false);
                     break;
                 case (false, true):
@@ -339,16 +339,27 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
 
         }
 
-        private void AddOrRemoveActionKeywords(string keyword, bool remove = false)
+        private void AddOrRemoveActionKeywords(string keyword, bool remove = false, Settings.ActionKeyword? current = null)
         {
             var keywords = ActionKeywordHelper.SplitActionKeyword(keyword);
-            foreach (var actionKeyword in keywords)
+
+            if (remove)
             {
-                if (remove)
+                var otherKeywords = Settings.GetActiveKeywords(current: current);
+
+                foreach (var actionKeyword in keywords)
+                {
+                    if (otherKeywords.Contains(actionKeyword))
+                        continue;
+
                     Context.API.RemoveActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
-                else
-                    Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
+                }
+
+                return;
             }
+
+            foreach (var actionKeyword in keywords)
+                Context.API.AddActionKeyword(Context.CurrentPluginMetadata.ID, actionKeyword);
         }
 
         #endregion
