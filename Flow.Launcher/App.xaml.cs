@@ -217,8 +217,8 @@ namespace Flow.Launcher
 
                 Http.Proxy = _settings.Proxy;
 
-                // Initialize plugin manifest before initializing plugins so that they can use the manifest instantly
-                await API.UpdatePluginManifestAsync();
+                // Fetch plugin manifest without blocking main window creation and hotkey registration; PluginsManifest serializes concurrent callers
+                _ = API.UpdatePluginManifestAsync();
 
                 await imageLoaderTask;
 
