@@ -345,6 +345,16 @@ namespace Flow.Launcher.Plugin.Program
             try
             {
                 var win32S = Win32.All(_settings);
+
+                if (win32S.Length == 0 && _win32s.Count > 0)
+                {
+                    // Keep the previously indexed programs instead of replacing a working index with an
+                    // empty one. This can happen when every program source fails to enumerate.
+                    Context.API.LogWarn(ClassName,
+                        $"Win32 indexing returned no programs, keeping the {_win32s.Count} previously indexed programs");
+                    return;
+                }
+
                 _win32s.Clear();
                 foreach (var win32 in win32S)
                 {

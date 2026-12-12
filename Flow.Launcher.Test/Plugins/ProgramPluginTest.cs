@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -81,6 +84,79 @@ namespace Flow.Launcher.Test.Plugins
 
             ClassicAssert.AreEqual(1, results.Count);
             ClassicAssert.AreEqual("Visual Studio Code", results[0].Title);
+        }
+
+        [Test]
+        public void EnumerateProgramsInDir_SkipsDirectoryThatCannotBeEnumerated()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "flow-launcher-program-test-" + Guid.NewGuid().ToString("N"));
+            var brokenDirectory = Path.Combine(root, "broken");
+
+            try
+            {
+                var goodDirectory = Directory.CreateDirectory(Path.Combine(root, "good")).FullName;
+                File.WriteAllText(Path.Combine(goodDirectory, "good.exe"), string.Empty);
+
+                if (!TryCreateJunction(brokenDirectory, Path.Combine(root, "missing-target")))
+                {
+                    Assert.Ignore("Creating a junction is not supported on this machine.");
+                }
+
+                // A junction whose target is missing still reports as an existing directory, but
+                // enumerating it throws DirectoryNotFoundException. A program source or a PATH entry
+                // can be such a junction, so it must only skip that directory instead of failing the
+                // whole program index.
+                ClassicAssert.IsTrue(Directory.Exists(brokenDirectory));
+
+                ClassicAssert.IsEmpty(EnumerateProgramsInDir(brokenDirectory, ["exe"], true));
+                ClassicAssert.IsEmpty(EnumerateProgramsInDir(brokenDirectory, ["exe"], false));
+
+                var programs = EnumerateProgramsInDir(goodDirectory, ["exe"], true);
+
+                ClassicAssert.AreEqual(1, programs.Count);
+                ClassicAssert.AreEqual(Path.Combine(goodDirectory, "good.exe"), programs[0]);
+            }
+            finally
+            {
+                if (Directory.Exists(brokenDirectory))
+                {
+                    Directory.Delete(brokenDirectory);
+                }
+
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, true);
+                }
+            }
+        }
+
+        private static List<string> EnumerateProgramsInDir(string directory, string[] suffixes, bool recursive)
+        {
+            var method = typeof(ProgramWin32).GetMethod("EnumerateProgramsInDir",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            if (method == null)
+                Assert.Fail("Could not find static method 'EnumerateProgramsInDir' on the Program plugin Win32 class.");
+
+            return ((IEnumerable<string>)method.Invoke(null, [directory, suffixes, recursive])).ToList();
+        }
+
+        private static bool TryCreateJunction(string junctionPath, string missingTarget)
+        {
+            // Junctions, unlike symbolic links, do not require administrator rights.
+            using var process = Process.Start(new ProcessStartInfo("cmd.exe",
+                $"/c mklink /J \"{junctionPath}\" \"{missingTarget}\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+
+            if (process == null)
+                return false;
+
+            process.WaitForExit();
+            return process.ExitCode == 0;
         }
 
         private static Mock<IPublicAPI> CreateApi(CancellationTokenSource cancellation, TaskCompletionSource<bool> searchStarted)
