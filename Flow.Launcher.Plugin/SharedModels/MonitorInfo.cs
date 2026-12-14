@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Windows.Win32;
@@ -35,7 +36,7 @@ public class MonitorInfo
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
         if (!ok)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         return list;
     }
@@ -61,9 +62,9 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        if (!ok && nearestMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         return nearestMonitorInfo;
     }
@@ -88,9 +89,9 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        if (!ok && primaryMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         return primaryMonitorInfo;
     }
@@ -103,7 +104,7 @@ public class MonitorInfo
     {
         if (!PInvoke.GetCursorPos(out var pt))
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         var cursorMonitor = PInvoke.MonitorFromPoint(pt, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
         MonitorInfo cursorMonitorInfo = null;
@@ -119,9 +120,9 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        if (!ok && cursorMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         return cursorMonitorInfo;
     }
