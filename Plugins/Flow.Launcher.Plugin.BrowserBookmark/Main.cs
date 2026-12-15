@@ -161,11 +161,14 @@ public class Main : ISettingProvider, IPlugin, IReloadable, IPluginI18n, IContex
     internal static void RegisterBookmarkFile(string path)
     {
         var directory = Path.GetDirectoryName(path);
+        var fileName = Path.GetFileName(path);
         if (!Directory.Exists(directory) || !File.Exists(path))
         {
             return;
         }
-        if (Watchers.Any(x => x.Path.Equals(directory, StringComparison.OrdinalIgnoreCase)))
+        if (Watchers.Any(x =>
+                x.Path.Equals(directory, StringComparison.OrdinalIgnoreCase) &&
+                x.Filter.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
