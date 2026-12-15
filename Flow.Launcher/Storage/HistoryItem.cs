@@ -26,7 +26,7 @@ namespace Flow.Launcher.Storage
             if (span.Days > 30)
             {
                 int months = (span.Days / 30);
-                if (span.Days % 31 != 0)
+                if (span.Days % 30 != 0)
                     months += 1;
                 return $"about {months} {(months == 1 ? "month" : "months")} ago";
             }
