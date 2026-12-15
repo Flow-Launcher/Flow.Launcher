@@ -7,7 +7,7 @@ using Flow.Launcher.Plugin;
 
 namespace Flow.Launcher.Storage
 {
-    public class History
+    public class History : IJsonOnDeserialized
     {
         [JsonInclude]
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -18,6 +18,18 @@ namespace Flow.Launcher.Storage
         public List<LastOpenedHistoryResult> LastOpenedHistoryItems { get; private set; } = [];
 
         private readonly int _maxHistory = 300;
+
+        /// <summary>
+        /// Drops null lists and null entries read from a corrupted History.json, which would otherwise make
+        /// every reader of <see cref="Items"/> and <see cref="LastOpenedHistoryItems"/> throw.
+        /// </summary>
+        void IJsonOnDeserialized.OnDeserialized()
+        {
+            Items ??= [];
+            Items.RemoveAll(item => item is null);
+            LastOpenedHistoryItems ??= [];
+            LastOpenedHistoryItems.RemoveAll(item => item is null);
+        }
 
         /// <summary>
         /// Migrate legacy history data (stored in <see cref="Items"/>) into the new
