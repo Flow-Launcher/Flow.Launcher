@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Flow.Launcher.Plugin.BrowserBookmark.Helper;
@@ -13,6 +14,8 @@ namespace Flow.Launcher.Plugin.BrowserBookmark;
 public abstract class ChromiumBookmarkLoader : IBookmarkLoader
 {
     private static readonly string ClassName = nameof(ChromiumBookmarkLoader);
+
+    private static readonly string[] BookmarkFileNames = { "Bookmarks", "AccountBookmarks" };
 
     private readonly string _faviconCacheDir;
 
@@ -27,39 +30,70 @@ public abstract class ChromiumBookmarkLoader : IBookmarkLoader
     {
         var bookmarks = new List<Bookmark>();
         if (!Directory.Exists(browserDataPath)) return bookmarks;
-        var paths = Directory.GetDirectories(browserDataPath);
+
+        string[] paths;
+        try
+        {
+            paths = Directory.GetDirectories(browserDataPath);
+        }
+        catch (Exception ex)
+        {
+            Main.Context.API.LogException(ClassName, $"Failed to enumerate profiles: {browserDataPath}", ex);
+            return bookmarks;
+        }
 
         foreach (var profile in paths)
         {
-            var bookmarkPath = Path.Combine(profile, "Bookmarks");
-            if (!File.Exists(bookmarkPath))
+            var source = name + (Path.GetFileName(profile) == "Default" ? "" : $" ({Path.GetFileName(profile)})");
+            var profileBookmarks = new List<Bookmark>();
+            var seenBookmarks = new HashSet<Bookmark>();
+            var bookmarkPaths = BookmarkFileNames
+                .Select(fileName => Path.Combine(profile, fileName))
+                .ToArray();
+
+            if (!bookmarkPaths.Any(File.Exists))
                 continue;
 
-            // Register bookmark file monitoring (direct call to Main.RegisterBookmarkFile)
-            try
+            // Watch every supported bookmark file, including one Chrome has not created yet,
+            // so a profile migrating to AccountBookmarks still reloads automatically.
+            foreach (var bookmarkPath in bookmarkPaths)
             {
-                if (File.Exists(bookmarkPath))
+                // Register bookmark file monitoring (direct call to Main.RegisterBookmarkFile)
+                try
                 {
                     Main.RegisterBookmarkFile(bookmarkPath);
                 }
-            }
-            catch (Exception ex)
-            {
-                Main.Context.API.LogException(ClassName, $"Failed to register bookmark file monitoring: {bookmarkPath}", ex);
-                continue;
+                catch (Exception ex)
+                {
+                    // A monitoring failure should not prevent the bookmarks from being loaded.
+                    Main.Context.API.LogException(ClassName, $"Failed to register bookmark file monitoring: {bookmarkPath}", ex);
+                }
             }
 
-            var source = name + (Path.GetFileName(profile) == "Default" ? "" : $" ({Path.GetFileName(profile)})");
-            List<Bookmark> profileBookmarks;
-            try
+            foreach (var bookmarkPath in bookmarkPaths)
             {
-                profileBookmarks = LoadBookmarksFromFile(bookmarkPath, source);
-            }
-            catch (Exception ex)
-            {
-                // Skip a profile whose bookmarks cannot be read, e.g. locked or access denied.
-                Main.Context.API.LogException(ClassName, $"Failed to load bookmarks: {bookmarkPath}", ex);
-                continue;
+                if (!File.Exists(bookmarkPath))
+                    continue;
+
+                List<Bookmark> fileBookmarks;
+                try
+                {
+                    fileBookmarks = LoadBookmarksFromFile(bookmarkPath, source);
+                }
+                catch (Exception ex)
+                {
+                    // Skip a file whose bookmarks cannot be read, e.g. locked or access denied.
+                    Main.Context.API.LogException(ClassName, $"Failed to load bookmarks: {bookmarkPath}", ex);
+                    continue;
+                }
+
+                foreach (var bookmark in fileBookmarks)
+                {
+                    // Chrome may keep the same bookmark in both files during migration to
+                    // account bookmarks. Do not return the same bookmark twice.
+                    if (seenBookmarks.Add(bookmark))
+                        profileBookmarks.Add(bookmark);
+                }
             }
 
             // Load favicons after loading bookmarks
