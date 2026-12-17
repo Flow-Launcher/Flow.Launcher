@@ -1,17 +1,76 @@
 name: Assign PR to creator
 
-on:
-  pull_request_target:
-    types: [opened]
-    branches-ignore:
-      - l10n_dev
+# Runs after Pull Request (collect) with a write token. No pull request code is
+# checked out or run; the artifact is only used after validating it against the
+# workflow run and the pull request's current head.
 
-permissions:
-  pull-requests: write
+on:
+  workflow_run:
+    workflows: ["Pull Request (collect)"]
+    types: [completed]
+
+permissions: {}
 
 jobs:
   automation:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: write
     steps:
-    - name: Assign PR to creator
-      uses: toshimaru/auto-author-assign@v3.1.1
+      - name: Download PR number
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: ${{ runner.temp }}/pr-number
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate PR number
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          PR_NUMBER=$(tr -d '[:space:]' < "$RUNNER_TEMP/pr-number/pr-number.txt")
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER"
+            exit 1
+          fi
+
+          read -r HEAD_SHA HEAD_REPO HEAD_BRANCH BASE_REF < <(
+            gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.head.sha, .head.repo.full_name, .head.ref, .base.ref] | @tsv'
+          )
+          if [ "$HEAD_SHA" != "$RUN_HEAD_SHA" ] || [ "$HEAD_REPO" != "$RUN_HEAD_REPO" ] || [ "$HEAD_BRANCH" != "$RUN_HEAD_BRANCH" ]; then
+            echo "::notice::PR #$PR_NUMBER no longer matches the triggering run, skipping"
+            exit 0
+          fi
+
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Assign PR to creator
+        if: steps.pr.outputs.number != '' && steps.pr.outputs.base_ref != 'l10n_dev'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          read -r AUTHOR AUTHOR_TYPE ASSIGNEES_COUNT < <(
+            gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.user.login, .user.type, (.assignees | length)] | @tsv'
+          )
+          if [ "$ASSIGNEES_COUNT" -gt 0 ]; then
+            echo "PR #$PR_NUMBER is already assigned, skipping"
+            exit 0
+          fi
+          if [ "$AUTHOR_TYPE" = "Bot" ]; then
+            echo "PR #$PR_NUMBER author @$AUTHOR is a bot, skipping"
+            exit 0
+          fi
+
+          gh api --method POST "repos/$REPO/issues/$PR_NUMBER/assignees" -f "assignees[]=$AUTHOR" --silent
+          echo "Assigned @$AUTHOR to PR #$PR_NUMBER"

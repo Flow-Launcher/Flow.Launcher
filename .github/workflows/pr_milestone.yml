@@ -1,22 +1,80 @@
 name: Set Milestone
 
-# Assigns the earliest created milestone that matches the below glob pattern.
+# Assigns the earliest created milestone that matches the below version pattern.
+# Runs after Pull Request (collect) with a write token. No pull request code is
+# checked out or run; the artifact is only used after validating it against the
+# workflow run and the pull request's current head.
 
 on:
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: ["Pull Request (collect)"]
+    types: [completed]
 
-permissions:
-  pull-requests: write
+permissions: {}
 
 jobs:
   automation:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-
+    permissions:
+      actions: read
+      pull-requests: write
     steps:
-      - name: set-milestone
-        uses: andrefcdias/add-to-milestone@v1.3.0
+      - name: Download PR number
+        uses: actions/download-artifact@v8
         with:
-          repo-token: "${{ secrets.GITHUB_TOKEN }}"
-          milestone: "+([0-9]).+([0-9]).+([0-9])"
-          use-expression: true
+          name: pr-number
+          path: ${{ runner.temp }}/pr-number
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate PR number
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          PR_NUMBER=$(tr -d '[:space:]' < "$RUNNER_TEMP/pr-number/pr-number.txt")
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER"
+            exit 1
+          fi
+
+          read -r HEAD_SHA HEAD_REPO HEAD_BRANCH < <(
+            gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.head.sha, .head.repo.full_name, .head.ref] | @tsv'
+          )
+          if [ "$HEAD_SHA" != "$RUN_HEAD_SHA" ] || [ "$HEAD_REPO" != "$RUN_HEAD_REPO" ] || [ "$HEAD_BRANCH" != "$RUN_HEAD_BRANCH" ]; then
+            echo "::notice::PR #$PR_NUMBER no longer matches the triggering run, skipping"
+            exit 0
+          fi
+
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - name: Set milestone
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          TODAY=$(date -u +%F)
+          export TODAY
+          MILESTONE=$(gh api "repos/$REPO/milestones" --jq '
+            def active: .due_on == null or (.due_on[0:10] >= env.TODAY);
+            map(select(.title | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))
+            | map(select(active))
+            | .[0]
+            | if . == null then empty else [.number, .title] | @tsv end
+          ')
+          if [ -z "$MILESTONE" ]; then
+            echo "::notice::No active version milestone found for PR #$PR_NUMBER"
+            exit 0
+          fi
+
+          MILESTONE_NUMBER=${MILESTONE%%$'\t'*}
+          MILESTONE_TITLE=${MILESTONE#*$'\t'}
+          gh api --method PATCH "repos/$REPO/issues/$PR_NUMBER" -F milestone="$MILESTONE_NUMBER" --silent
+          echo "Set milestone $MILESTONE_TITLE on PR #$PR_NUMBER"
