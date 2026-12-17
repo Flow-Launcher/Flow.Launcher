@@ -174,12 +174,25 @@ public partial class SettingsPaneAboutViewModel : BaseModel
             default:
                 var ex = new ArgumentException($"Invalid button type: {buttonType}", nameof(buttonType));
                 App.API.LogException(ClassName, "Invalid button type passed for Test MessageBox", ex);
-                App.API.ShowMsg($"Invalid button type: {buttonType}");
+                App.API.ShowMsg(Localize.devtoolsMessageBoxInvalidButtonType(buttonType));
                 return;
         }
 
         var result = MessageBoxEx.Show(Localize.devtoolsMessageBoxTestMessage(), caption, button, icon);
-        App.API.ShowMsg($"{buttonType} result: {result}");
+        var resultText = GetMessageBoxResultText(result);
+        App.API.ShowMsg(Localize.devtoolsMessageBoxResult(caption, resultText));
+    }
+
+    private static string GetMessageBoxResultText(MessageBoxResult result)
+    {
+        return result switch
+        {
+            MessageBoxResult.OK => Localize.commonOK(),
+            MessageBoxResult.Cancel => Localize.commonCancel(),
+            MessageBoxResult.Yes => Localize.commonYes(),
+            MessageBoxResult.No => Localize.commonNo(),
+            _ => result.ToString()
+        };
     }
 
     [RelayCommand]
