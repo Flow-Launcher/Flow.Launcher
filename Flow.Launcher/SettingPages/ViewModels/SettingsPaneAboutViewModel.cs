@@ -191,6 +191,7 @@ public partial class SettingsPaneAboutViewModel : BaseModel
             MessageBoxResult.Cancel => Localize.commonCancel(),
             MessageBoxResult.Yes => Localize.commonYes(),
             MessageBoxResult.No => Localize.commonNo(),
+            MessageBoxResult.None => Localize.none(),
             _ => result.ToString()
         };
     }
