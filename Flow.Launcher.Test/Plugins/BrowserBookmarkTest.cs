@@ -34,6 +34,10 @@ namespace Flow.Launcher.Test.Plugins
         [TearDown]
         public void TearDown()
         {
+            // LoadBookmarks registers static FileSystemWatchers on the temp files; release them
+            // before deleting the directory so the fixture leaks no handles.
+            new Main().Dispose();
+
             if (Directory.Exists(_tempDir))
             {
                 Directory.Delete(_tempDir, recursive: true);
@@ -85,7 +89,7 @@ namespace Flow.Launcher.Test.Plugins
               "roots": {
                 "bookmark_bar": {
                   "children": [
-                    { "type": "url", "name": "Shared Account", "url": "https://example.com/shared" },
+                    { "type": "url", "name": "Shared Account", "url": "HTTPS://EXAMPLE.COM/shared" },
                     { "type": "url", "name": "Account Only", "url": "https://example.com/account" }
                   ]
                 }
