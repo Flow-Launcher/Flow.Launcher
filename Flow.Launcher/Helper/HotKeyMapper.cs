@@ -32,14 +32,27 @@ internal static class HotKeyMapper
 
     internal static void OnToggleHotkey(object sender, HotkeyEventArgs args)
     {
-        if (!_mainViewModel.ShouldIgnoreHotkeys())
-            _mainViewModel.ToggleFlowLauncher();
+        ToggleFlowLauncherIfReady(_mainViewModel);
     }
 
     internal static void OnToggleHotkeyWithChefKeys()
     {
-        if (!_mainViewModel.ShouldIgnoreHotkeys())
-            _mainViewModel.ToggleFlowLauncher();
+        ToggleFlowLauncherIfReady(_mainViewModel);
+    }
+
+    // The toggle hotkey can be registered (for example from the settings window or welcome page)
+    // while startup failed before Initialize() ran, so the view model may still be null.
+    // Ignore the key press instead of crashing the app from the window message loop.
+    internal static void ToggleFlowLauncherIfReady(MainViewModel mainViewModel)
+    {
+        if (mainViewModel == null)
+        {
+            App.API?.LogWarn(ClassName, "Toggle hotkey pressed before Flow Launcher finished starting up, ignoring it.");
+            return;
+        }
+
+        if (!mainViewModel.ShouldIgnoreHotkeys())
+            mainViewModel.ToggleFlowLauncher();
     }
 
     private static void SetHotkey(string hotkeyStr, EventHandler<HotkeyEventArgs> action)
