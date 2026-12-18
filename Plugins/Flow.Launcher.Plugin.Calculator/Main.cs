@@ -282,10 +282,24 @@ namespace Flow.Launcher.Plugin.Calculator
 
         private static string PreprocessExpression(string search, string decimalSep, string groupSep)
         {
-            var stringLiterals = new List<string>();
-            var placeholder = GetStringLiteralPlaceholder(search);
-            var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
+            for (long placeholderVariant = 0; placeholderVariant < StringLiteralPlaceholderVariantCount; placeholderVariant++)
+            {
+                var stringLiterals = new List<string>();
+                var placeholder = GetStringLiteralPlaceholder(placeholderVariant);
+                var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
+                var expression = TransformMaskedExpression(maskedSearch, decimalSep, groupSep);
 
+                if (CountStringOccurrences(expression, placeholder) == stringLiterals.Count)
+                {
+                    return RestoreStringLiterals(expression, stringLiterals, placeholder);
+                }
+            }
+
+            throw new InvalidOperationException("Could not find a collision-free string literal placeholder.");
+        }
+
+        private static string TransformMaskedExpression(string maskedSearch, string decimalSep, string groupSep)
+        {
             bool isFunctionPresent = FunctionRegex.IsMatch(maskedSearch);
             // Mages is case sensitive, so we need to convert all function names to lower case.
             maskedSearch = FunctionRegex.Replace(maskedSearch, m => m.Value.ToLowerInvariant());
@@ -328,29 +342,53 @@ namespace Flow.Launcher.Plugin.Calculator
             }
             // WORKAROUND END
 
-            return RestoreStringLiterals(expression, stringLiterals, placeholder);
+            return expression;
         }
 
         private const char StringLiteralPlaceholderStart = '\uE000';
-        private const char StringLiteralPlaceholderPadding = '\uE001';
+        private const char StringLiteralPlaceholderAlphabetStart = '\uE003';
         private const char StringLiteralPlaceholderEnd = '\uE002';
+        private const int StringLiteralPlaceholderAlphabetSize = 4096;
+        private const long StringLiteralPlaceholderVariantCount =
+            (long)StringLiteralPlaceholderAlphabetSize
+            * StringLiteralPlaceholderAlphabetSize
+            * StringLiteralPlaceholderAlphabetSize;
 
-        // The delimiter characters make the marker borderless. Its length also exceeds the
-        // number of marker characters in the input, so normalization cannot combine input
-        // characters into a false marker overlapping or disjoint from the inserted markers.
-        private static string GetStringLiteralPlaceholder(string expression)
+        // Fixed-size, borderless markers keep masking linear even when the input contains
+        // many marker-like characters. Validation after normalization and rewrites rejects
+        // any variant that collided with original or synthesized input text.
+        private static string GetStringLiteralPlaceholder(long variant)
         {
-            var markerCharacterCount = expression.Count(character =>
-                character == StringLiteralPlaceholderStart
-                || character == StringLiteralPlaceholderPadding
-                || character == StringLiteralPlaceholderEnd);
-            var paddingLength = Math.Max(0, markerCharacterCount - 1);
-            var padding = new string(StringLiteralPlaceholderPadding, paddingLength);
-
-            return string.Concat(
+            var characters = new[]
+            {
                 StringLiteralPlaceholderStart,
-                padding,
-                StringLiteralPlaceholderEnd);
+                '\0',
+                '\0',
+                '\0',
+                StringLiteralPlaceholderEnd,
+            };
+
+            for (var index = 3; index >= 1; index--)
+            {
+                characters[index] = (char)(StringLiteralPlaceholderAlphabetStart + variant % StringLiteralPlaceholderAlphabetSize);
+                variant /= StringLiteralPlaceholderAlphabetSize;
+            }
+
+            return new string(characters);
+        }
+
+        private static int CountStringOccurrences(string expression, string value)
+        {
+            var count = 0;
+            var index = 0;
+
+            while ((index = expression.IndexOf(value, index, StringComparison.Ordinal)) != -1)
+            {
+                count++;
+                index += value.Length;
+            }
+
+            return count;
         }
 
         private static string MaskStringLiterals(string expression, List<string> stringLiterals, string placeholder)
