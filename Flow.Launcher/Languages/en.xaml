@@ -506,6 +506,8 @@
     <system:String x:Key="devtoolsMessageBoxYesNoLabel">Yes / No</system:String>
     <system:String x:Key="devtoolsMessageBoxYesNoCancelLabel">Yes / No / Cancel</system:String>
     <system:String x:Key="devtoolsMessageBoxTestMessage">This is a test message box.</system:String>
+    <system:String x:Key="devtoolsMessageBoxResult">{0} result: {1}</system:String>
+    <system:String x:Key="devtoolsMessageBoxInvalidButtonType">Invalid button type: {0}</system:String>
     <system:String x:Key="devtoolsOpenTestWindow">Open Test Window</system:String>
     <system:String x:Key="advanced">Advanced</system:String>
     <system:String x:Key="logLevel">Log Level</system:String>
