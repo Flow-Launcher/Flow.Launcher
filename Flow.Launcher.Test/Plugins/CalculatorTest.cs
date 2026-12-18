@@ -220,6 +220,7 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase("length(@\"a\"\"bc\")", "4")]
         [TestCase("pow(length(\"a\\\"bc\"),2)", "16")]
         [TestCase(@"pow(length(""ab""),length(""cd""))", "4")]
+        [TestCase(@"pow(length(""ab""),pow(length(""abc""),2))", "512")]
         [TestCase(@"POW(length(""ab""),2)", "4")]
         [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
         public void CalculatorTest(string expression, string result)
