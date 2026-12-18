@@ -224,6 +224,9 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"POW(length(""ab""),2)", "4")]
         [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
         [TestCase("/*\uE000\uE002*/length(\"abc\")", "3")]
+        [TestCase("/* \" */ SQRT(4)", "2")]
+        [TestCase("// \"\nSQRT(4)", "2")]
+        [TestCase("# \"\nSQRT(4)", "2")]
         // Interpolated string literal text should not be rewritten, but expressions inside it should
         [TestCase(@"length(`log(100)`)", "8")]
         [TestCase(@"length(@`log(100)`)", "8")]
@@ -235,6 +238,8 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"length(@`a``b`)", "3")]
         [TestCase("length(`x\\{escaped\\}z`)", "11")]
         [TestCase(@"length(@`x{{escaped}}z`)", "11")]
+        [TestCase(@"length(`x{/* } */ POW(2,3)}z`)", "3")]
+        [TestCase("length(`x{// }\nPOW(2,3)}z`)", "3")]
         public void CalculatorTest(string expression, string result)
         {
             _settings.UseThousandsSeparator = false;
@@ -265,6 +270,14 @@ namespace Flow.Launcher.Test.Plugins
 
             const string adjacentExpression = "\uE000\uE001length(\"abc\")";
             ClassicAssert.AreEqual(adjacentExpression, PreprocessExpression(adjacentExpression, ".", ","));
+
+            const string normalizedCommentExpression = "/*\uE000\u00A0\uE002*/length(\"abc\")";
+            ClassicAssert.AreEqual(normalizedCommentExpression, PreprocessExpression(normalizedCommentExpression, ",", "\u00A0"));
+
+            const string normalizedCodeExpression = "\uE000\u00A0\uE002length(\"abc\")";
+            ClassicAssert.AreEqual(
+                "\uE000\uE002length(\"abc\")",
+                PreprocessExpression(normalizedCodeExpression, ",", "\u00A0"));
         }
 
         [Test]
@@ -288,6 +301,15 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.AreEqual(
                 @"length(`a{((length(""ab""))^(2))}z`)",
                 PreprocessExpression(@"length(`a{pow(length(""ab""),2)}z`)", ".", ","));
+            ClassicAssert.AreEqual(
+                "/* \" */ sqrt(4)",
+                PreprocessExpression("/* \" */ SQRT(4)", ".", ","));
+            ClassicAssert.AreEqual(
+                "// \"\nsqrt(4)",
+                PreprocessExpression("// \"\nSQRT(4)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`x{/* } */ ((2)^(3))}z`)",
+                PreprocessExpression(@"length(`x{/* } */ POW(2,3)}z`)", ".", ","));
         }
 
         private static string PreprocessExpression(string expression, string decimalSeparator, string groupSeparator)
