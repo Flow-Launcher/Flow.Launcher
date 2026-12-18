@@ -197,6 +197,9 @@ namespace Flow.Launcher.ViewModel
         {
             get
             {
+                if (IsMarkdownPreview || ShowPreviewImage != Visibility.Visible)
+                    return null;
+
                 if (!_previewImageLoaded)
                 {
                     _previewImageLoaded = true;
@@ -279,16 +282,11 @@ namespace Flow.Launcher.ViewModel
             }
         }
 
-        public void LoadPreviewImage()
-        {
-            if (ShowDefaultPreview == Visibility.Visible && !_previewImageLoaded && ShowPreviewImage == Visibility.Visible)
-            {
-                _previewImageLoaded = true;
-                _ = LoadPreviewImageAsync();
-            }
-        }
+        private string PreviewText => Result.Preview?.Description ?? Result.SubTitle;
 
-        public string PreviewDescription => Result.Preview?.Description ?? Result.SubTitle;
+        public string PreviewDescription => IsMarkdownPreview ? string.Empty : PreviewText;
+
+        public string PreviewMarkdown => IsMarkdownPreview ? PreviewText : string.Empty;
 
         public bool IsMarkdownPreview => Result.Preview?.ContentType == PreviewContentType.Markdown;
 

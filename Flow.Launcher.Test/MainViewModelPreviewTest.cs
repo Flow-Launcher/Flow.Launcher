@@ -1,6 +1,11 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Flow.Launcher.Core.Plugin;
 using Flow.Launcher.Infrastructure.UserSettings;
 using Flow.Launcher.Plugin;
@@ -13,6 +18,83 @@ namespace Flow.Launcher.Test
     [TestFixture]
     internal class MainViewModelPreviewTest
     {
+        [TestCase(false, PreviewContentType.ImageWithText)]
+        [TestCase(true, PreviewContentType.Markdown)]
+        public async Task InactiveImagePreviewDoesNotInvokePluginDelegate(bool windowVisible, PreviewContentType contentType)
+        {
+            var settings = new Settings { AlwaysPreview = false };
+            var viewModel = CreatePreviewViewModel(settings, ResultAreaColumnPreviewHidden);
+            viewModel.MainWindowVisibilityStatus = windowVisible;
+            var item = ViewModel("Forced", PreviewVisibility.Always, settings, contentType);
+            int loads = 0;
+            item.Result.Preview.PreviewDelegate = () => { loads++; return null; };
+
+            viewModel.PreviewSelectedItem = item;
+            await InvokeUpdatePreviewAsync(viewModel);
+
+            Assert.That(viewModel.InternalPreviewVisible, Is.True);
+            Assert.That(loads, Is.Zero);
+        }
+
+        [Test]
+        [Apartment(ApartmentState.STA)]
+        public async Task DefaultPreviewBindingsFollowToggleContentTypeAndWindowVisibility()
+        {
+            var settings = new Settings { AlwaysPreview = false };
+            var viewModel = CreatePreviewViewModel(settings, ResultAreaColumnPreviewHidden);
+            viewModel.MainWindowVisibilityStatus = true;
+            var pane = new Grid();
+            pane.SetBinding(Grid.DataContextProperty, new Binding(nameof(MainViewModel.DefaultPreviewItem)) { Source = viewModel });
+            var image = new Image();
+            var markdown = new TextBlock();
+            pane.Children.Add(image);
+            pane.Children.Add(markdown);
+            image.SetBinding(Image.SourceProperty, nameof(ResultViewModel.PreviewImage));
+            markdown.SetBinding(TextBlock.TextProperty, nameof(ResultViewModel.PreviewMarkdown));
+
+            int loads = 0;
+            var item = ViewModel("Image", PreviewVisibility.Optional, settings);
+            item.Result.SubTitle = "Plain text";
+            var source = new DrawingImage();
+            item.Result.Preview.PreviewDelegate = () => { loads++; return source; };
+            viewModel.PreviewSelectedItem = item;
+            await InvokeUpdatePreviewAsync(viewModel);
+            Assert.That(pane.DataContext, Is.Null);
+            Assert.That(loads, Is.Zero);
+
+            await viewModel.TogglePreviewCommand.ExecuteAsync(null);
+            // Process deferred WPF binding transfers on this STA.
+            pane.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            Assert.That(pane.DataContext, Is.SameAs(item));
+            Assert.That(image.Source, Is.SameAs(source));
+            Assert.That(loads, Is.EqualTo(1));
+            Assert.That(markdown.Text, Is.Empty);
+            await viewModel.TogglePreviewCommand.ExecuteAsync(null);
+            Assert.That(pane.DataContext, Is.Null);
+
+            var document = ViewModel("Document", PreviewVisibility.Always, settings, PreviewContentType.Markdown);
+            document.Result.Preview.PreviewDelegate = item.Result.Preview.PreviewDelegate;
+            document.Result.SubTitle = "**Markdown**";
+            viewModel.PreviewSelectedItem = document;
+            await InvokeUpdatePreviewAsync(viewModel);
+            Assert.That(markdown.Text, Is.EqualTo(document.Result.SubTitle));
+            Assert.That(loads, Is.EqualTo(1));
+
+            viewModel.MainWindowVisibilityStatus = false;
+            Assert.That(pane.DataContext, Is.Null);
+            Assert.That(markdown.Text, Is.Empty);
+            viewModel.MainWindowVisibilityStatus = true;
+            await viewModel.ResetPreviewAsync();
+            Assert.That(markdown.Text, Is.EqualTo(document.Result.SubTitle));
+
+            var custom = ViewModel("Custom", PreviewVisibility.Always, settings);
+            custom.Result.PreviewPanel = new(() => new UserControl());
+            viewModel.PreviewSelectedItem = custom;
+            await InvokeUpdatePreviewAsync(viewModel);
+            Assert.That(pane.DataContext, Is.Null);
+            Assert.That(viewModel.CustomizedPreviewControl, Is.SameAs(custom.Result.PreviewPanel.Value));
+        }
+
         [Test]
         public async Task GivenPreviewToggledOn_WhenNeverThenDefaultResultSelected_ThenInternalPreviewIsRestored_Async()
         {
