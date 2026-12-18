@@ -39,7 +39,7 @@ namespace Flow.Launcher.Infrastructure.Image
             return [.. _icons.Select(entry => entry.Key).Take(MaxIcons)];
         }
 
-        internal ImageSource Deduplicate(string hash, bool isFullImage, ImageSource image)
+        internal ImageSource Deduplicate(string hash, bool isFullImage, ImageSource image, Action onMiss = null)
         {
             // The pixel hash alone doesn't capture the bitmap's shape or its display size in WPF.
             var geometry = image is BitmapSource bitmap
@@ -55,6 +55,7 @@ namespace Flow.Launcher.Infrastructure.Image
                     return existing;
                 }
 
+                onMiss?.Invoke();
                 _imagesByHash.AddOrUpdate(key, new WeakReference<ImageSource>(image));
                 return image;
             }

@@ -65,31 +65,43 @@ namespace Flow.Launcher.Test
         }
 
         [Test]
-        public async Task Deduplicate_ConcurrentLoadsReturnTheSamePreview()
+        public void Deduplicate_ConcurrentLoadsReturnTheSamePreview()
         {
             var cache = new ImageCache();
-            var hashes = Enumerable.Range(0, 64).Select(i => i.ToString()).ToArray();
-            using var start = new Barrier(2);
+            var first = new DrawingImage();
+            var second = new DrawingImage();
+            first.Freeze();
+            second.Freeze();
 
-            ImageSource[] LoadPreviews()
+            var timeout = TimeSpan.FromSeconds(5);
+            ImageSource secondResult = null;
+            Exception failure = null;
+            var worker = new Thread(() =>
             {
-                var image = new DrawingImage();
-                image.Freeze();
-                var results = new ImageSource[hashes.Length];
-                for (var i = 0; i < hashes.Length; i++)
+                try
                 {
-                    // Race the first lookup of each hash and keep both results alive.
-                    if (!start.SignalAndWait(TimeSpan.FromSeconds(10)))
-                        throw new TimeoutException("Timed out waiting for the other preview load.");
-
-                    results[i] = cache.Deduplicate(hashes[i], true, image);
+                    secondResult = cache.Deduplicate("pixels", true, second);
                 }
-                return results;
-            }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            }) { IsBackground = true };
 
-            var loads = await Task.WhenAll(Task.Run(LoadPreviews), Task.Run(LoadPreviews));
-            for (var i = 0; i < hashes.Length; i++)
-                Assert.That(loads[1][i], Is.SameAs(loads[0][i]), $"Hash {hashes[i]}");
+            var blocked = false;
+            var firstResult = cache.Deduplicate("pixels", true, first, onMiss: () =>
+            {
+                // Keep the first miss open until the second lookup blocks or completes.
+                worker.Start();
+                SpinWait.SpinUntil(() => !worker.IsAlive || worker.ThreadState.HasFlag(ThreadState.WaitSleepJoin), timeout);
+                blocked = worker.ThreadState.HasFlag(ThreadState.WaitSleepJoin);
+            });
+
+            Assert.That(worker.Join(timeout), Is.True);
+            Assert.That(failure, Is.Null);
+            Assert.That(blocked, Is.True, "The second lookup must wait for the first image to be published.");
+            Assert.That(firstResult, Is.SameAs(first));
+            Assert.That(secondResult, Is.SameAs(first));
         }
 
         [TestCase(3, 2, 96, 96)]
