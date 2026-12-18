@@ -335,23 +335,22 @@ namespace Flow.Launcher.Plugin.Calculator
         private const char StringLiteralPlaceholderPadding = '\uE001';
         private const char StringLiteralPlaceholderEnd = '\uE002';
 
-        // The delimiter characters make the marker borderless, so copies inserted next to
-        // placeholder-like input cannot create overlapping false matches.
+        // The delimiter characters make the marker borderless. Its length also exceeds the
+        // number of marker characters in the input, so normalization cannot combine input
+        // characters into a false marker overlapping or disjoint from the inserted markers.
         private static string GetStringLiteralPlaceholder(string expression)
         {
-            var padding = string.Empty;
-            string placeholder;
+            var markerCharacterCount = expression.Count(character =>
+                character == StringLiteralPlaceholderStart
+                || character == StringLiteralPlaceholderPadding
+                || character == StringLiteralPlaceholderEnd);
+            var paddingLength = Math.Max(0, markerCharacterCount - 1);
+            var padding = new string(StringLiteralPlaceholderPadding, paddingLength);
 
-            do
-            {
-                placeholder = string.Concat(
-                    StringLiteralPlaceholderStart,
-                    padding,
-                    StringLiteralPlaceholderEnd);
-                padding += StringLiteralPlaceholderPadding;
-            } while (expression.Contains(placeholder, StringComparison.Ordinal));
-
-            return placeholder;
+            return string.Concat(
+                StringLiteralPlaceholderStart,
+                padding,
+                StringLiteralPlaceholderEnd);
         }
 
         private static string MaskStringLiterals(string expression, List<string> stringLiterals, string placeholder)
@@ -373,6 +372,12 @@ namespace Flow.Launcher.Plugin.Calculator
 
             while (index < expression.Length)
             {
+                if (IsCommentStart(expression, index))
+                {
+                    index = MaskComment(expression, stringLiterals, builder, index, placeholder);
+                    continue;
+                }
+
                 if (IsStringStart(expression, index, '"'))
                 {
                     index = MaskDoubleQuotedString(expression, stringLiterals, builder, index, placeholder);
@@ -403,6 +408,53 @@ namespace Flow.Launcher.Plugin.Calculator
             }
 
             return (index, false);
+        }
+
+        private static bool IsCommentStart(string expression, int index)
+        {
+            return expression[index] == '#'
+                || expression[index] == '/'
+                    && index + 1 < expression.Length
+                    && (expression[index + 1] == '/' || expression[index + 1] == '*');
+        }
+
+        private static int MaskComment(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            string placeholder)
+        {
+            var start = index;
+
+            if (expression[index] == '#' || expression[index + 1] == '/')
+            {
+                index += expression[index] == '#' ? 1 : 2;
+                while (index < expression.Length && expression[index] != '\r' && expression[index] != '\n')
+                {
+                    index++;
+                }
+            }
+            else
+            {
+                index += 2;
+                while (index < expression.Length)
+                {
+                    if (expression[index] == '*'
+                        && index + 1 < expression.Length
+                        && expression[index + 1] == '/')
+                    {
+                        index += 2;
+                        break;
+                    }
+
+                    index++;
+                }
+            }
+
+            stringLiterals.Add(expression[start..index]);
+            builder.Append(placeholder);
+            return index;
         }
 
         private static bool IsStringStart(string expression, int index, char quote)
