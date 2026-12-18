@@ -17,6 +17,8 @@ namespace Flow.Launcher.Plugin.PluginsManager
 
         private static readonly string ClassName = nameof(PluginsManager);
 
+        private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars();
+
         private PluginInitContext Context { get; set; }
 
         private Settings Settings { get; set; }
@@ -141,19 +143,16 @@ namespace Flow.Launcher.Plugin.PluginsManager
                     MessageBoxButton.YesNo) == MessageBoxResult.No)
                 return;
 
-            // at minimum should provide a name, but handle plugin that is not downloaded from plugins manifest and is a url download
-            var downloadFilename = string.IsNullOrEmpty(plugin.Version)
-                ? $"{plugin.Name}-{Guid.NewGuid()}.zip"
-                : $"{plugin.Name}-{plugin.Version}.zip";
-
-            var filePath = Path.Combine(Path.GetTempPath(), downloadFilename);
-
             try
             {
+                string filePath;
                 using var cts = new CancellationTokenSource();
 
                 if (!plugin.IsFromLocalInstallPath)
                 {
+                    if (!TryBuildTempPluginZipPath(plugin.Name, plugin.Version, out filePath))
+                        throw new ArgumentException($"Invalid plugin name or version for plugin <{plugin.Name}> ({plugin.Version})");
+
                     await DownloadFileAsync(
                         $"{Context.API.GetTranslation("plugin_pluginsmanager_downloading_plugin")} {plugin.Name}",
                         plugin.UrlDownload, filePath, cts);
@@ -342,17 +341,18 @@ namespace Flow.Launcher.Plugin.PluginsManager
                                 return false;
                             }
 
-                            var downloadToFilePath = Path.Combine(Path.GetTempPath(),
-                                $"{x.Name}-{x.NewVersion}.zip");
-
                             _ = Task.Run(async () =>
                             {
                                 try
                                 {
+                                    string downloadToFilePath;
                                     using var cts = new CancellationTokenSource();
 
                                     if (!x.PluginNewUserPlugin.IsFromLocalInstallPath)
                                     {
+                                        if (!TryBuildTempPluginZipPath(x.Name, x.NewVersion, out downloadToFilePath))
+                                            throw new ArgumentException($"Invalid plugin name or version for plugin <{x.Name}> ({x.NewVersion})");
+
                                         await DownloadFileAsync(
                                             $"{Context.API.GetTranslation("plugin_pluginsmanager_downloading_plugin")} {x.PluginNewUserPlugin.Name}",
                                             x.PluginNewUserPlugin.UrlDownload, downloadToFilePath, cts);
@@ -470,11 +470,11 @@ namespace Flow.Launcher.Plugin.PluginsManager
                         var anyPluginSuccess = false;
                         await Task.WhenAll(resultsForUpdate.Select(async plugin =>
                         {
-                            var downloadToFilePath = Path.Combine(Path.GetTempPath(),
-                                $"{plugin.Name}-{plugin.NewVersion}.zip");
-
                             try
                             {
+                                if (!TryBuildTempPluginZipPath(plugin.Name, plugin.NewVersion, out var downloadToFilePath))
+                                    throw new ArgumentException($"Invalid plugin name or version for plugin <{plugin.Name}> ({plugin.NewVersion})");
+
                                 using var cts = new CancellationTokenSource();
 
                                 await DownloadFileAsync(
@@ -880,6 +880,60 @@ namespace Flow.Launcher.Plugin.PluginsManager
                 : value + missingComponents;
 
             return Version.TryParse(normalized, out version);
+        }
+
+        public static bool TryBuildTempPluginZipPath(string pluginName, string version, out string zipFilePath)
+        {
+            zipFilePath = null;
+
+            if (!IsValidPathSegment(pluginName))
+                return false;
+
+            if (!string.IsNullOrEmpty(version) && !IsValidPathSegment(version))
+                return false;
+
+            var fileName = string.IsNullOrEmpty(version)
+                ? $"{pluginName}-{Guid.NewGuid()}.zip"
+                : $"{pluginName}-{version}.zip";
+
+            if (!IsValidPathSegment(fileName))
+                return false;
+
+            try
+            {
+                var tempRoot = Path.GetTempPath();
+                var combined = Path.Combine(tempRoot, fileName);
+                if (!FilesFolders.PathContains(tempRoot, combined, allowEqual: false))
+                    return false;
+
+                zipFilePath = Path.GetFullPath(combined);
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return false;
+            }
+        }
+
+        private static bool IsValidPathSegment(string segment)
+        {
+            if (string.IsNullOrWhiteSpace(segment))
+                return false;
+
+            // Windows strips trailing spaces and dots during path resolution (so ".. " resolves to "..").
+            var trimmed = segment.TrimEnd(' ', '.');
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length != segment.Length)
+                return false;
+
+            if (Path.IsPathRooted(segment))
+                return false;
+
+            if (segment.IndexOfAny(InvalidFileNameChars) >= 0)
+                return false;
+
+            return !segment.Contains(Path.DirectorySeparatorChar)
+                   && !segment.Contains(Path.AltDirectorySeparatorChar)
+                   && !segment.Contains(Path.VolumeSeparatorChar);
         }
     }
 }
