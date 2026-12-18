@@ -11,6 +11,8 @@
     <description>Flow Launcher - Quick file search and app launcher for Windows with community-made plugins</description>
   </metadata>
   <files>
-    <file src="**\*.*" target="lib\net9.0\" exclude="Flow.Launcher.vshost.exe;Flow.Launcher.vshost.exe.config;Flow.Launcher.vshost.exe.manifest;*.nupkg;Setup.exe;RELEASES"/>
+    <!-- Browser Bookmark builds for multiple architectures, but the bundled launcher is win-x64. -->
+    <file src="**\*.*" target="lib\net9.0\"
+          exclude="Flow.Launcher.vshost.exe;Flow.Launcher.vshost.exe.config;Flow.Launcher.vshost.exe.manifest;*.nupkg;Setup.exe;RELEASES;Plugins\Flow.Launcher.Plugin.BrowserBookmark\runtimes\win-x86\**\*" />
   </files>
 </package>
