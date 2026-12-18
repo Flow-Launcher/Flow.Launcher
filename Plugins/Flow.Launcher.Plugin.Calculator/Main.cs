@@ -283,7 +283,8 @@ namespace Flow.Launcher.Plugin.Calculator
         private static string PreprocessExpression(string search, string decimalSep, string groupSep)
         {
             var stringLiterals = new List<string>();
-            var maskedSearch = MaskStringLiterals(search, stringLiterals);
+            var placeholder = GetStringLiteralPlaceholder(search);
+            var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
 
             bool isFunctionPresent = FunctionRegex.IsMatch(maskedSearch);
             // Mages is case sensitive, so we need to convert all function names to lower case.
@@ -327,15 +328,36 @@ namespace Flow.Launcher.Plugin.Calculator
             }
             // WORKAROUND END
 
-            return RestoreStringLiterals(expression, stringLiterals);
+            return RestoreStringLiterals(expression, stringLiterals, placeholder);
         }
 
-        private const char StringLiteralPlaceholder = '\uE000';
+        private const char StringLiteralPlaceholderStart = '\uE000';
+        private const char StringLiteralPlaceholderPadding = '\uE001';
+        private const char StringLiteralPlaceholderEnd = '\uE002';
 
-        private static string MaskStringLiterals(string expression, List<string> stringLiterals)
+        // The delimiter characters make the marker borderless, so copies inserted next to
+        // placeholder-like input cannot create overlapping false matches.
+        private static string GetStringLiteralPlaceholder(string expression)
+        {
+            var padding = string.Empty;
+            string placeholder;
+
+            do
+            {
+                placeholder = string.Concat(
+                    StringLiteralPlaceholderStart,
+                    padding,
+                    StringLiteralPlaceholderEnd);
+                padding += StringLiteralPlaceholderPadding;
+            } while (expression.Contains(placeholder, StringComparison.Ordinal));
+
+            return placeholder;
+        }
+
+        private static string MaskStringLiterals(string expression, List<string> stringLiterals, string placeholder)
         {
             var builder = new StringBuilder(expression.Length);
-            MaskCodeSegment(expression, stringLiterals, builder, 0, false);
+            MaskCodeSegment(expression, stringLiterals, builder, 0, false, placeholder);
             return builder.ToString();
         }
 
@@ -344,7 +366,8 @@ namespace Flow.Launcher.Plugin.Calculator
             List<string> stringLiterals,
             StringBuilder builder,
             int index,
-            bool stopAtClosingBrace)
+            bool stopAtClosingBrace,
+            string placeholder)
         {
             var braceDepth = stopAtClosingBrace ? 1 : 0;
 
@@ -352,13 +375,13 @@ namespace Flow.Launcher.Plugin.Calculator
             {
                 if (IsStringStart(expression, index, '"'))
                 {
-                    index = MaskDoubleQuotedString(expression, stringLiterals, builder, index);
+                    index = MaskDoubleQuotedString(expression, stringLiterals, builder, index, placeholder);
                     continue;
                 }
 
                 if (IsStringStart(expression, index, '`'))
                 {
-                    index = MaskInterpolatedString(expression, stringLiterals, builder, index);
+                    index = MaskInterpolatedString(expression, stringLiterals, builder, index, placeholder);
                     continue;
                 }
 
@@ -392,7 +415,8 @@ namespace Flow.Launcher.Plugin.Calculator
             string expression,
             List<string> stringLiterals,
             StringBuilder builder,
-            int index)
+            int index,
+            string placeholder)
         {
             var start = index;
             var verbatim = expression[index] == '@';
@@ -422,7 +446,7 @@ namespace Flow.Launcher.Plugin.Calculator
             }
 
             stringLiterals.Add(expression[start..index]);
-            builder.Append(StringLiteralPlaceholder);
+            builder.Append(placeholder);
             return index;
         }
 
@@ -432,7 +456,8 @@ namespace Flow.Launcher.Plugin.Calculator
             string expression,
             List<string> stringLiterals,
             StringBuilder builder,
-            int index)
+            int index,
+            string placeholder)
         {
             var verbatim = expression[index] == '@';
             builder.Append(expression[index]);
@@ -462,7 +487,7 @@ namespace Flow.Launcher.Plugin.Calculator
                         continue;
                     }
 
-                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
                     builder.Append(expression[index]);
                     index++;
                     return index;
@@ -476,11 +501,11 @@ namespace Flow.Launcher.Plugin.Calculator
                         continue;
                     }
 
-                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
                     builder.Append(expression[index]);
                     index++;
 
-                    var (expressionEnd, closed) = MaskCodeSegment(expression, stringLiterals, builder, index, true);
+                    var (expressionEnd, closed) = MaskCodeSegment(expression, stringLiterals, builder, index, true, placeholder);
                     index = expressionEnd;
                     if (closed)
                     {
@@ -501,7 +526,7 @@ namespace Flow.Launcher.Plugin.Calculator
                 index++;
             }
 
-            MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+            MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
             return index;
         }
 
@@ -510,7 +535,8 @@ namespace Flow.Launcher.Plugin.Calculator
             List<string> stringLiterals,
             StringBuilder builder,
             int start,
-            int end)
+            int end,
+            string placeholder)
         {
             if (start == end)
             {
@@ -518,10 +544,10 @@ namespace Flow.Launcher.Plugin.Calculator
             }
 
             stringLiterals.Add(expression[start..end]);
-            builder.Append(StringLiteralPlaceholder);
+            builder.Append(placeholder);
         }
 
-        private static string RestoreStringLiterals(string expression, List<string> stringLiterals)
+        private static string RestoreStringLiterals(string expression, List<string> stringLiterals, string placeholder)
         {
             if (stringLiterals.Count == 0)
             {
@@ -530,17 +556,22 @@ namespace Flow.Launcher.Plugin.Calculator
 
             var builder = new StringBuilder(expression.Length);
             var literalIndex = 0;
+            var index = 0;
 
-            foreach (var character in expression)
+            while (index < expression.Length)
             {
-                if (character == StringLiteralPlaceholder && literalIndex < stringLiterals.Count)
+                if (literalIndex < stringLiterals.Count
+                    && index + placeholder.Length <= expression.Length
+                    && string.CompareOrdinal(expression, index, placeholder, 0, placeholder.Length) == 0)
                 {
                     builder.Append(stringLiterals[literalIndex]);
                     literalIndex++;
+                    index += placeholder.Length;
                 }
                 else
                 {
-                    builder.Append(character);
+                    builder.Append(expression[index]);
+                    index++;
                 }
             }
 
