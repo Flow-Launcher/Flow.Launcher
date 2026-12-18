@@ -40,7 +40,7 @@ runs:
         RUN_HEAD_BRANCH: ${{ inputs.run-head-branch }}
         RUN_PULL_REQUESTS: ${{ inputs.run-pull-requests }}
       run: |
-        PR_NUMBER=$(tr -d '[:space:]' < "$ARTIFACT_PATH")
+        PR_NUMBER=$(cat "$ARTIFACT_PATH")
         if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
           echo "Invalid PR number in artifact"
           exit 1

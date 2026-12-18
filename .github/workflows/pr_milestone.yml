@@ -60,6 +60,7 @@ jobs:
             exit 0
           fi
 
+          set -o pipefail
           TODAY=$(date -u +%F)
           export TODAY
           MILESTONE=$(gh api --paginate --slurp "repos/$REPO/milestones?per_page=100" | jq -r '
