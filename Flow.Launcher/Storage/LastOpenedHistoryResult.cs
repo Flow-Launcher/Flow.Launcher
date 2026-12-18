@@ -45,16 +45,18 @@ public class LastOpenedHistoryResult : Result
         PluginDirectory = result.PluginDirectory;
         Glyph = result.Glyph;
         ExecutedDateTime = DateTime.Now;
-        // Used for Query History style reopening
-        Action = _ =>
-        {
-            App.API.BackToQueryResults();
-            App.API.ChangeQuery(result.OriginQuery.TrimmedQuery);
-            return false;
-        };
+        Action = CreateQueryAction(Query);
         // Used for Last Opened History style reopening, currently need to be assigned at MainViewModel.cs
         AsyncAction = null;
     }
+
+    // Capture only the saved text so history can release the plugin result and its preview.
+    private static Func<ActionContext, bool> CreateQueryAction(string query) => _ =>
+    {
+        App.API.BackToQueryResults();
+        App.API.ChangeQuery(query);
+        return false;
+    };
 
     /// <summary>
     /// Selectively creates a deep copy of the required properties for <see cref="LastOpenedHistoryResult"/>
@@ -64,8 +66,6 @@ public class LastOpenedHistoryResult : Result
     /// <returns>A new <see cref="LastOpenedHistoryResult"/> containing the same required data.</returns>
     public LastOpenedHistoryResult DeepCopyForHistoryStyle(bool isHistoryStyleLastOpened)
     {
-        // queryValue and glyphValue are captured to ensure they are correctly referenced in the Action delegate.
-        var queryValue = Query;
         var glyphValue = Glyph;
 
         var title = string.Empty;
@@ -106,13 +106,7 @@ public class LastOpenedHistoryResult : Result
             ShowBadge = showBadge,
             BadgeIcoPath = badgeIcoPath,
             PluginDirectory = PluginDirectory,
-            // Used for Query History style reopening
-            Action = _ =>
-            {
-                App.API.BackToQueryResults();
-                App.API.ChangeQuery(queryValue);
-                return false;
-            },
+            Action = CreateQueryAction(Query),
             // Used for Last Opened History style reopening, currently need to be assigned at MainViewModel.cs
             AsyncAction = null,
             Glyph = glyph,
