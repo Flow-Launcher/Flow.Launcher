@@ -20,20 +20,40 @@ namespace Flow.Launcher.Test
     {
         [TestCase(false, PreviewContentType.ImageWithText)]
         [TestCase(true, PreviewContentType.Markdown)]
+        [Apartment(ApartmentState.STA)]
         public async Task InactiveImagePreviewDoesNotInvokePluginDelegate(bool windowVisible, PreviewContentType contentType)
         {
             var settings = new Settings { AlwaysPreview = false };
             var viewModel = CreatePreviewViewModel(settings, ResultAreaColumnPreviewHidden);
             viewModel.MainWindowVisibilityStatus = windowVisible;
+            var (pane, image, markdown) = BindDefaultPreview(viewModel);
             var item = ViewModel("Forced", PreviewVisibility.Always, settings, contentType);
+            item.Result.SubTitle = "**Markdown**";
+            var source = new DrawingImage();
             int loads = 0;
-            item.Result.Preview.PreviewDelegate = () => { loads++; return null; };
+            item.Result.Preview.PreviewDelegate = () => { loads++; return source; };
 
             viewModel.PreviewSelectedItem = item;
             await InvokeUpdatePreviewAsync(viewModel);
+            pane.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
             Assert.That(viewModel.InternalPreviewVisible, Is.True);
             Assert.That(loads, Is.Zero);
+            Assert.That(image.Source, Is.Null);
+            if (windowVisible)
+            {
+                Assert.That(pane.DataContext, Is.SameAs(item));
+                Assert.That(markdown.Text, Is.EqualTo(item.Result.SubTitle));
+            }
+            else
+            {
+                Assert.That(pane.DataContext, Is.Null);
+                viewModel.MainWindowVisibilityStatus = true;
+                await viewModel.ResetPreviewAsync();
+                pane.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.That(image.Source, Is.SameAs(source));
+                Assert.That(loads, Is.EqualTo(1));
+            }
         }
 
         [Test]
@@ -43,14 +63,7 @@ namespace Flow.Launcher.Test
             var settings = new Settings { AlwaysPreview = false };
             var viewModel = CreatePreviewViewModel(settings, ResultAreaColumnPreviewHidden);
             viewModel.MainWindowVisibilityStatus = true;
-            var pane = new Grid();
-            pane.SetBinding(Grid.DataContextProperty, new Binding(nameof(MainViewModel.DefaultPreviewItem)) { Source = viewModel });
-            var image = new Image();
-            var markdown = new TextBlock();
-            pane.Children.Add(image);
-            pane.Children.Add(markdown);
-            image.SetBinding(Image.SourceProperty, nameof(ResultViewModel.PreviewImage));
-            markdown.SetBinding(TextBlock.TextProperty, nameof(ResultViewModel.PreviewMarkdown));
+            var (pane, image, markdown) = BindDefaultPreview(viewModel);
 
             int loads = 0;
             var item = ViewModel("Image", PreviewVisibility.Optional, settings);
@@ -410,6 +423,19 @@ namespace Flow.Launcher.Test
             await InvokeUpdatePreviewAsync(viewModel);
 
             ClassicAssert.IsFalse(viewModel.InternalPreviewVisible);
+        }
+
+        private static (Grid Pane, Image Image, TextBlock Markdown) BindDefaultPreview(MainViewModel viewModel)
+        {
+            var pane = new Grid();
+            pane.SetBinding(Grid.DataContextProperty, new Binding(nameof(MainViewModel.DefaultPreviewItem)) { Source = viewModel });
+            var image = new Image();
+            var markdown = new TextBlock();
+            pane.Children.Add(image);
+            pane.Children.Add(markdown);
+            image.SetBinding(Image.SourceProperty, nameof(ResultViewModel.PreviewImage));
+            markdown.SetBinding(TextBlock.TextProperty, nameof(ResultViewModel.PreviewMarkdown));
+            return (pane, image, markdown);
         }
 
         private static MainViewModel CreatePreviewViewModel(Settings settings, int resultAreaColumn)
