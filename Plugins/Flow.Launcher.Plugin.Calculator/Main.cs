@@ -238,7 +238,8 @@ namespace Flow.Launcher.Plugin.Calculator
                     {
                         inBacktick = !inBacktick;
                         continue;
-                    }
+}
+
                 }
 
                 if (inBacktick)
