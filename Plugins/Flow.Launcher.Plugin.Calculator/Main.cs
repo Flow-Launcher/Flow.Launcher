@@ -282,25 +282,12 @@ namespace Flow.Launcher.Plugin.Calculator
 
         private static string PreprocessExpression(string search, string decimalSep, string groupSep)
         {
-            for (long placeholderVariant = 0; placeholderVariant < StringLiteralPlaceholderVariantCount; placeholderVariant++)
-            {
-                var stringLiterals = new List<string>();
-                var placeholder = GetStringLiteralPlaceholder(placeholderVariant);
-                var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
-                if (CountStringOccurrences(maskedSearch, placeholder) != stringLiterals.Count)
-                {
-                    continue;
-                }
+            var stringLiterals = new List<string>();
+            var placeholder = GetStringLiteralPlaceholder(search, groupSep);
+            var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
+            var expression = TransformMaskedExpression(maskedSearch, decimalSep, groupSep);
 
-                var expression = TransformMaskedExpression(maskedSearch, decimalSep, groupSep);
-
-                if (stringLiterals.Count == 0 || CountStringOccurrences(expression, placeholder) == stringLiterals.Count)
-                {
-                    return RestoreStringLiterals(expression, stringLiterals, placeholder);
-                }
-            }
-
-            throw new InvalidOperationException("Could not find a collision-free string literal placeholder.");
+            return RestoreStringLiterals(expression, stringLiterals, placeholder);
         }
 
         private static string TransformMaskedExpression(string maskedSearch, string decimalSep, string groupSep)
@@ -360,9 +347,58 @@ namespace Flow.Launcher.Plugin.Calculator
             * StringLiteralPlaceholderAlphabetSize;
 
         // Fixed-size, borderless markers keep masking linear even when the input contains
-        // many marker-like characters. Validation after normalization and rewrites rejects
-        // any variant that collided with original or synthesized input text.
-        private static string GetStringLiteralPlaceholder(long variant)
+        // many marker-like characters. Conservatively remove group separators before the
+        // single scan because normalization can delete them and join separated input text;
+        // the function rewrites always retain non-empty argument text, so they cannot join
+        // separated fragments into a marker.
+        private static string GetStringLiteralPlaceholder(string expression, string groupSep)
+        {
+            var collisionInput = string.IsNullOrEmpty(groupSep)
+                ? expression
+                : expression.Replace(groupSep, string.Empty);
+            var usedVariants = new HashSet<long>();
+            const int markerLength = 5;
+
+            for (var index = 0; index + markerLength <= collisionInput.Length; index++)
+            {
+                if (collisionInput[index] != StringLiteralPlaceholderStart
+                    || collisionInput[index + markerLength - 1] != StringLiteralPlaceholderEnd)
+                {
+                    continue;
+                }
+
+                long variant = 0;
+                var isMarker = true;
+                for (var characterIndex = 1; characterIndex < markerLength - 1; characterIndex++)
+                {
+                    var digit = collisionInput[index + characterIndex] - StringLiteralPlaceholderAlphabetStart;
+                    if ((uint)digit >= StringLiteralPlaceholderAlphabetSize)
+                    {
+                        isMarker = false;
+                        break;
+                    }
+
+                    variant = (variant << 12) | (uint)digit;
+                }
+
+                if (isMarker)
+                {
+                    usedVariants.Add(variant);
+                }
+            }
+
+            for (long variant = 0; variant < StringLiteralPlaceholderVariantCount; variant++)
+            {
+                if (!usedVariants.Contains(variant))
+                {
+                    return CreateStringLiteralPlaceholder(variant);
+                }
+            }
+
+            throw new InvalidOperationException("Could not find a collision-free string literal placeholder.");
+        }
+
+        private static string CreateStringLiteralPlaceholder(long variant)
         {
             var characters = new[]
             {
@@ -380,20 +416,6 @@ namespace Flow.Launcher.Plugin.Calculator
             }
 
             return new string(characters);
-        }
-
-        private static int CountStringOccurrences(string expression, string value)
-        {
-            var count = 0;
-            var index = 0;
-
-            while ((index = expression.IndexOf(value, index, StringComparison.Ordinal)) != -1)
-            {
-                count++;
-                index += value.Length;
-            }
-
-            return count;
         }
 
         private static string MaskStringLiterals(string expression, List<string> stringLiterals, string placeholder)
