@@ -2,12 +2,14 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Linq;
 using System.Text.Json.Serialization;
 using Flow.Launcher.Plugin.Explorer.Search;
 using Flow.Launcher.Plugin.Explorer.Search.Everything;
 using Flow.Launcher.Plugin.Explorer.Search.IProvider;
 using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
+using Flow.Launcher.Plugin.SharedHelpers;
 
 namespace Flow.Launcher.Plugin.Explorer
 {
@@ -180,6 +182,38 @@ namespace Flow.Launcher.Plugin.Explorer
             FolderSearchActionKeyword,
             FileSearchActionKeyword,
         }
+        internal List<string> GetActiveKeywords(bool filterWildCard = false, ActionKeyword? current = null)
+        {
+            List<string> actions = new();
+
+            foreach (var action in Enum.GetValues<ActionKeyword>())
+            {
+                if (!GetActionKeywordEnabled(action))
+                    continue;
+
+                if (current != null && current == action)
+                {
+                    continue;
+                }
+
+                var keywordStr = GetActionKeyword(action);
+                var keywords = ActionKeywordHelper.SplitActionKeyword(keywordStr);
+
+                foreach (var keyword in keywords)
+                {
+                    if (string.IsNullOrEmpty(keyword))
+                        continue;
+
+                    if (filterWildCard && keyword == Query.GlobalPluginWildcardSign)
+                        continue;
+
+
+                    actions.Add(keyword);
+                }
+            }
+
+            return actions.Distinct().ToList();
+        }
 
         internal string GetActionKeyword(ActionKeyword actionKeyword) => actionKeyword switch
         {
@@ -242,7 +276,10 @@ namespace Flow.Launcher.Plugin.Explorer
                 var keywordStr = GetActionKeyword(action);
                 if (string.IsNullOrEmpty(keywordStr)) continue;
                 var isEnabled = GetActionKeywordEnabled(action);
-                if (keywordStr == actionKeywordStr && isEnabled) result.Add(action, keywordStr);
+
+                var containsKeyword = ActionKeywordHelper.ContainsActionKeyword(keywordStr, actionKeywordStr); 
+                            
+                if (containsKeyword && isEnabled) result.Add(action, keywordStr);
             }
             return result;
         }
