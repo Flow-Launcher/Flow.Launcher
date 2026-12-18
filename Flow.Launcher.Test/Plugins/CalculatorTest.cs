@@ -223,6 +223,7 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"pow(length(""ab""),pow(length(""abc""),2))", "512")]
         [TestCase(@"POW(length(""ab""),2)", "4")]
         [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
+        [TestCase("/*\uE000\uE002*/length(\"abc\")", "3")]
         // Interpolated string literal text should not be rewritten, but expressions inside it should
         [TestCase(@"length(`log(100)`)", "8")]
         [TestCase(@"length(@`log(100)`)", "8")]
