@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Flow.Launcher.Infrastructure.Image;
 using NUnit.Framework;
 
@@ -89,6 +90,32 @@ namespace Flow.Launcher.Test
             var loads = await Task.WhenAll(Task.Run(LoadPreviews), Task.Run(LoadPreviews));
             for (var i = 0; i < hashes.Length; i++)
                 Assert.That(loads[1][i], Is.SameAs(loads[0][i]), $"Hash {hashes[i]}");
+        }
+
+        [TestCase(3, 2, 96, 96)]
+        [TestCase(2, 3, 144, 96)]
+        [TestCase(2, 3, 96, 144)]
+        public void Deduplicate_ReusesMatchingPixelsOnlyWhenGeometryMatches(int width, int height, double dpiX, double dpiY)
+        {
+            var cache = new ImageCache();
+            var generator = new ImageHashGenerator();
+            var pixels = new byte[2 * 3 * 4];
+
+            ImageSource Load(int w, int h, double xDpi, double yDpi)
+            {
+                var bitmap = BitmapSource.Create(w, h, xDpi, yDpi, PixelFormats.Pbgra32, null, pixels, w * 4);
+                bitmap.Freeze();
+                var hash = generator.GetHashFromImage(bitmap);
+                Assert.That(hash, Is.Not.Null);
+                return cache.Deduplicate(hash, true, bitmap);
+            }
+
+            var original = Load(2, 3, 96, 96);
+            var other = Load(width, height, dpiX, dpiY);
+
+            Assert.That(other, Is.Not.SameAs(original));
+            Assert.That(Load(2, 3, 96, 96), Is.SameAs(original));
+            Assert.That(Load(width, height, dpiX, dpiY), Is.SameAs(other));
         }
 
         [Test]

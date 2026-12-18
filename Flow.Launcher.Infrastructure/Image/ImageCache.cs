@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BitFaster.Caching.Lfu;
 
 namespace Flow.Launcher.Infrastructure.Image
@@ -13,14 +14,16 @@ namespace Flow.Launcher.Infrastructure.Image
         private const int MaxIcons = 150;
         private const int MaxPreviews = 8;
 
+        private readonly record struct BitmapGeometry(int PixelWidth, int PixelHeight, double DpiX, double DpiY);
+
         private readonly ConcurrentLfu<(string, bool), ImageSource> _icons = new(MaxIcons);
         // Oldest first. A short list keeps exact recency without a second path index.
         private readonly List<KeyValuePair<(string, bool), ImageSource>> _previews = new(MaxPreviews);
         private readonly Lock _previewLock = new();
 
         // The hash index must neither retain evicted bitmaps nor keep their paths alive.
-        private readonly ConcurrentLfu<(string Hash, bool FullImage), WeakReference<ImageSource>> _imagesByHash =
-            new(MaxIcons + MaxPreviews);
+        private readonly ConcurrentLfu<(string Hash, bool FullImage, BitmapGeometry Geometry), WeakReference<ImageSource>>
+            _imagesByHash = new(MaxIcons + MaxPreviews);
         private readonly Lock _deduplicationLock = new();
 
         public void Initialize(IEnumerable<(string, bool)> usage)
@@ -38,7 +41,12 @@ namespace Flow.Launcher.Infrastructure.Image
 
         internal ImageSource Deduplicate(string hash, bool isFullImage, ImageSource image)
         {
-            var key = (hash, isFullImage);
+            // The pixel hash alone doesn't capture the bitmap's shape or its display size in WPF.
+            var geometry = image is BitmapSource bitmap
+                ? new BitmapGeometry(bitmap.PixelWidth, bitmap.PixelHeight, bitmap.DpiX, bitmap.DpiY)
+                : default;
+            var key = (hash, isFullImage, geometry);
+
             // Concurrent loads must agree on one image even when a weak target has expired.
             lock (_deduplicationLock)
             {
