@@ -1,0 +1,67 @@
+name: Validate workflow run pull request
+description: Validate an untrusted PR-number artifact against a workflow_run pull request
+
+inputs:
+  artifact-path:
+    required: true
+  repository:
+    required: true
+  run-head-sha:
+    required: true
+  run-head-repo:
+    required: true
+  run-head-branch:
+    required: true
+  run-pull-requests:
+    required: false
+    default: "[]"
+  token:
+    required: true
+
+outputs:
+  number:
+    value: ${{ steps.validate.outputs.number }}
+  base_ref:
+    value: ${{ steps.validate.outputs.base_ref }}
+  current_milestone:
+    value: ${{ steps.validate.outputs.current_milestone }}
+
+runs:
+  using: composite
+  steps:
+    - id: validate
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        REPO: ${{ inputs.repository }}
+        RUN_HEAD_SHA: ${{ inputs.run-head-sha }}
+        RUN_HEAD_REPO: ${{ inputs.run-head-repo }}
+        RUN_HEAD_BRANCH: ${{ inputs.run-head-branch }}
+        RUN_PULL_REQUESTS: ${{ inputs.run-pull-requests }}
+      run: |
+        PR_NUMBER=$(tr -d '[:space:]' < "$ARTIFACT_PATH")
+        if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+          echo "Invalid PR number in artifact"
+          exit 1
+        fi
+
+        RUN_PR_COUNT=$(jq 'if type == "array" then length else 0 end' <<< "$RUN_PULL_REQUESTS")
+        if [ "$RUN_PR_COUNT" -gt 0 ] && ! jq -e --argjson pr "$PR_NUMBER" 'any(.number == $pr)' <<< "$RUN_PULL_REQUESTS" >/dev/null; then
+          echo "::notice::PR #$PR_NUMBER is not associated with the triggering run, skipping"
+          exit 0
+        fi
+
+        read -r HEAD_SHA HEAD_REPO HEAD_BRANCH BASE_REF CURRENT_MILESTONE < <(
+          gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.head.sha, .head.repo.full_name, .head.ref, .base.ref, (.milestone.number // "")] | @tsv'
+        )
+        if [ "$HEAD_SHA" != "$RUN_HEAD_SHA" ] || [ "$HEAD_REPO" != "$RUN_HEAD_REPO" ] || [ "$HEAD_BRANCH" != "$RUN_HEAD_BRANCH" ]; then
+          echo "::notice::PR #$PR_NUMBER no longer matches the triggering run, skipping"
+          exit 0
+        fi
+
+        {
+          echo "number=$PR_NUMBER"
+          echo "base_ref=$BASE_REF"
+          echo "current_milestone=$CURRENT_MILESTONE"
+        } >> "$GITHUB_OUTPUT"

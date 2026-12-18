@@ -5,7 +5,7 @@ name: Pull Request (collect)
 
 on:
   pull_request:
-    types: [opened, synchronize]
+    types: [opened]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}

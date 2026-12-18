@@ -18,8 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      contents: read
       pull-requests: write
     steps:
+      - name: Checkout validation action
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/validate-workflow-run-pr
+
       - name: Download PR number
         uses: actions/download-artifact@v8
         with:
@@ -30,28 +37,15 @@ jobs:
 
       - name: Validate PR number
         id: pr
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-        run: |
-          PR_NUMBER=$(tr -d '[:space:]' < "$RUNNER_TEMP/pr-number/pr-number.txt")
-          if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-            echo "Invalid PR number: $PR_NUMBER"
-            exit 1
-          fi
-
-          read -r HEAD_SHA HEAD_REPO HEAD_BRANCH < <(
-            gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.head.sha, .head.repo.full_name, .head.ref] | @tsv'
-          )
-          if [ "$HEAD_SHA" != "$RUN_HEAD_SHA" ] || [ "$HEAD_REPO" != "$RUN_HEAD_REPO" ] || [ "$HEAD_BRANCH" != "$RUN_HEAD_BRANCH" ]; then
-            echo "::notice::PR #$PR_NUMBER no longer matches the triggering run, skipping"
-            exit 0
-          fi
-
-          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/validate-workflow-run-pr
+        with:
+          artifact-path: ${{ runner.temp }}/pr-number/pr-number.txt
+          repository: ${{ github.repository }}
+          run-head-sha: ${{ github.event.workflow_run.head_sha }}
+          run-head-repo: ${{ github.event.workflow_run.head_repository.full_name }}
+          run-head-branch: ${{ github.event.workflow_run.head_branch }}
+          run-pull-requests: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set milestone
         if: steps.pr.outputs.number != ''
@@ -59,13 +53,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
+          CURRENT_MILESTONE: ${{ steps.pr.outputs.current_milestone }}
         run: |
+          if [ -n "$CURRENT_MILESTONE" ]; then
+            echo "PR #$PR_NUMBER already has milestone #$CURRENT_MILESTONE, skipping"
+            exit 0
+          fi
+
           TODAY=$(date -u +%F)
           export TODAY
-          MILESTONE=$(gh api "repos/$REPO/milestones" --jq '
+          MILESTONE=$(gh api --paginate --slurp "repos/$REPO/milestones?per_page=100" | jq -r '
             def active: .due_on == null or (.due_on[0:10] >= env.TODAY);
-            map(select(.title | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))
+            add
+            | map(select(.title | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))
             | map(select(active))
+            | sort_by(.created_at)
             | .[0]
             | if . == null then empty else [.number, .title] | @tsv end
           ')
