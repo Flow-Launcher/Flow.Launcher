@@ -223,6 +223,17 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"pow(length(""ab""),pow(length(""abc""),2))", "512")]
         [TestCase(@"POW(length(""ab""),2)", "4")]
         [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
+        // Interpolated string literal text should not be rewritten, but expressions inside it should
+        [TestCase(@"length(`log(100)`)", "8")]
+        [TestCase(@"length(@`log(100)`)", "8")]
+        [TestCase(@"length(`x{pow(2,3)}`)", "2")]
+        [TestCase(@"length(`x{pow(2,3)}log(100)`)", "10")]
+        [TestCase(@"length(`a{pow(length(""ab""),2)}z`)", "3")]
+        [TestCase(@"length(`x{length(""ln(e)"")}z`)", "3")]
+        [TestCase("length(`a\\`b`)", "3")]
+        [TestCase(@"length(@`a``b`)", "3")]
+        [TestCase("length(`x\\{escaped\\}z`)", "11")]
+        [TestCase(@"length(@`x{{escaped}}z`)", "11")]
         public void CalculatorTest(string expression, string result)
         {
             _settings.UseThousandsSeparator = false;
@@ -240,6 +251,9 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.AreEqual(@"length(""1.000"")", PreprocessExpression(@"length(""1.000"")", ",", "."));
             ClassicAssert.AreEqual("length(\"a\\\"bc\")", PreprocessExpression("length(\"a\\\"bc\")", ".", ","));
             ClassicAssert.AreEqual("length(@\"a\"\"bc\")", PreprocessExpression("length(@\"a\"\"bc\")", ".", ","));
+            ClassicAssert.AreEqual(@"length(`log(100)`)", PreprocessExpression(@"length(`log(100)`)", ".", ","));
+            ClassicAssert.AreEqual(@"length(@`log(100)`)", PreprocessExpression(@"length(@`log(100)`)", ".", ","));
+            ClassicAssert.AreEqual(@"length(`1.000`)", PreprocessExpression(@"length(`1.000`)", ",", "."));
         }
 
         [Test]
@@ -257,6 +271,12 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.AreEqual(
                 @"(log(e))",
                 PreprocessExpression(@"ln(e)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`x{((2)^(3))}`)",
+                PreprocessExpression(@"length(`x{pow(2,3)}`)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`a{((length(""ab""))^(2))}z`)",
+                PreprocessExpression(@"length(`a{pow(length(""ab""),2)}z`)", ".", ","));
         }
 
         private static string PreprocessExpression(string expression, string decimalSeparator, string groupSeparator)
