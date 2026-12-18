@@ -1,4 +1,7 @@
-﻿using Flow.Launcher.Storage;
+﻿using System;
+using System.Runtime.CompilerServices;
+using Flow.Launcher.Plugin;
+using Flow.Launcher.Storage;
 using NUnit.Framework;
 
 namespace Flow.Launcher.Test
@@ -6,6 +9,37 @@ namespace Flow.Launcher.Test
     [TestFixture]
     public class QueryHistoryTest
     {
+        [Test]
+        public void Add_KeepsTheQueryWithoutRetainingThePluginResultOrItsPayload()
+        {
+            var history = new History();
+            var (result, payload) = AddResultWithPayload(history);
+
+            GC.Collect();
+
+            var entry = history.LastOpenedHistoryItems[0];
+            Assert.That(entry.Query, Is.EqualTo("open file"));
+            Assert.That(entry.Action, Is.Not.Null);
+            Assert.That(result.TryGetTarget(out _), Is.False, "History retained the plugin result");
+            Assert.That(payload.TryGetTarget(out _), Is.False, "History retained the plugin payload");
+            GC.KeepAlive(history);
+        }
+
+        // Keep the strong references off the test's stack during collection.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static (WeakReference<Result>, WeakReference<object>) AddResultWithPayload(History history)
+        {
+            var result = new Result
+            {
+                Title = "File",
+                PluginID = "Plugin",
+                OriginQuery = new Query { TrimmedQuery = "open file" },
+                ContextData = new object()
+            };
+            history.Add(result);
+            return (new WeakReference<Result>(result), new WeakReference<object>(result.ContextData));
+        }
+
         [Test]
         public void Remove_RemovesOnlySelectedEntryByDefault()
         {

@@ -985,7 +985,17 @@ namespace Flow.Launcher.ViewModel
 
         // This is to be used for determining the visibility status of the main window instead of MainWindowVisibility
         // because it is more accurate and reliable representation than using Visibility as a condition check
-        public bool MainWindowVisibilityStatus { get; set; } = true;
+        private bool _mainWindowVisibilityStatus = true;
+        public bool MainWindowVisibilityStatus
+        {
+            get => _mainWindowVisibilityStatus;
+            set
+            {
+                _mainWindowVisibilityStatus = value;
+                if (!value)
+                    DefaultPreviewItem = null;
+            }
+        }
 
         public event VisibilityChangedEventHandler VisibilityChanged;
         public event ActualApplicationThemeChangedEventHandler ActualApplicationThemeChanged;
@@ -1146,9 +1156,15 @@ namespace Flow.Launcher.ViewModel
             set
             {
                 _previewSelectedItem = value;
+                if (value == null)
+                    DefaultPreviewItem = null;
                 OnPropertyChanged();
             }
         }
+
+        // A collapsed WPF control still evaluates its bindings. Only publish the default
+        // pane's data context once the preview policy has resolved for this selection.
+        public ResultViewModel DefaultPreviewItem { get; private set; }
 
         public bool InternalPreviewVisible
         {
@@ -1250,11 +1266,14 @@ namespace Flow.Launcher.ViewModel
         private void ShowInternalPreview()
         {
             ResultAreaColumn = ResultAreaColumnPreviewShown;
-            PreviewSelectedItem?.LoadPreviewImage();
+            DefaultPreviewItem = MainWindowVisibilityStatus && PreviewSelectedItem?.Result.PreviewPanel == null
+                ? PreviewSelectedItem
+                : null;
         }
 
         private void HideInternalPreview()
         {
+            DefaultPreviewItem = null;
             ResultAreaColumn = ResultAreaColumnPreviewHidden;
         }
 

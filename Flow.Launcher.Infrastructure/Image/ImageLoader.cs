@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,9 +22,7 @@ namespace Flow.Launcher.Infrastructure.Image
         private static readonly ImageCache ImageCache = new();
         private static Lock storageLock { get; } = new();
         private static BinaryStorage<List<(string, bool)>> _storage;
-        private static readonly ConcurrentDictionary<string, string> GuidToKey = new();
-        private static ImageHashGenerator _hashGenerator;
-        private static readonly bool EnableImageHash = true;
+        private static readonly ImageHashGenerator HashGenerator = new();
         public static ImageSource MissingImage => ImageCache[Constant.MissingImgIcon, false];
         public static ImageSource LoadingImage => ImageCache[Constant.LoadingImgIcon, false];
         public static ImageSource FolderImage => ImageCache[Constant.FolderIcon, false];
@@ -48,12 +45,12 @@ namespace Flow.Launcher.Infrastructure.Image
             var usage = await Task.Run(() =>
             {
                 _storage = new BinaryStorage<List<(string, bool)>>("Image");
-                _hashGenerator = new ImageHashGenerator();
-
-                var usage = LoadStorageToConcurrentDictionary();
-                _storage.ClearData();
-
-                ImageCache.Initialize(usage);
+                lock (storageLock)
+                {
+                    ImageCache.Initialize(_storage.TryLoad([]));
+                    _storage.ClearData();
+                }
+                var iconKeys = ImageCache.GetIconKeys();
 
                 foreach (var icon in new[] { Constant.DefaultIcon, Constant.MissingImgIcon, Constant.LoadingImgIcon, Constant.FolderIcon })
                 {
@@ -62,7 +59,7 @@ namespace Flow.Launcher.Infrastructure.Image
                     ImageCache[icon, false] = img;
                 }
 
-                return usage;
+                return iconKeys;
             });
 
             _ = Task.Run(async () =>
@@ -84,20 +81,12 @@ namespace Flow.Launcher.Infrastructure.Image
             {
                 try
                 {
-                    _storage.Save([.. ImageCache.EnumerateEntries().Select(x => x.Key)]);
+                    _storage.Save(ImageCache.GetIconKeys());
                 }
                 catch (System.Exception e)
                 {
                     Log.Exception(ClassName, "Failed to save image cache to file", e);
                 }
-            }
-        }
-
-        private static List<(string, bool)> LoadStorageToConcurrentDictionary()
-        {
-            lock (storageLock)
-            {
-                return _storage.TryLoad([]);
             }
         }
 
@@ -147,7 +136,6 @@ namespace Flow.Launcher.Infrastructure.Image
                     && (uriResult.Scheme == Uri.UriSchemeHttp || uriResult.Scheme == Uri.UriSchemeHttps))
                 {
                     var image = await LoadRemoteImageAsync(loadFullImage, uriResult);
-                    ImageCache[path, loadFullImage] = image;
                     return new ImageResult(image, ImageType.ImageFile);
                 }
 
@@ -172,9 +160,7 @@ namespace Flow.Launcher.Infrastructure.Image
                     Log.Warn(ClassName, $"Failed to get thumbnail for {path} on first try: {e.Message}");
                     Log.Warn(ClassName, $"Failed to get thumbnail for {path} on second try: {e2.Message}");
 
-                    ImageSource image = MissingImage;
-                    ImageCache[path, false] = image;
-                    imageResult = new ImageResult(image, ImageType.Error);
+                    imageResult = GetMissingThumbnailResult();
                 }
             }
 
@@ -384,29 +370,13 @@ namespace Flow.Launcher.Infrastructure.Image
             var imageResult = await LoadInternalAsync(path, loadFullImage);
 
             var img = imageResult.ImageSource;
-            if (imageResult.ImageType != ImageType.Error && imageResult.ImageType != ImageType.Cache)
+            if (cacheImage && imageResult.ImageType != ImageType.Error && imageResult.ImageType != ImageType.Cache)
             {
-                // we need to get image hash
-                string hash = EnableImageHash ? _hashGenerator.GetHashFromImage(img) : null;
+                var hash = HashGenerator.GetHashFromImage(img);
                 if (hash != null)
-                {
-                    if (GuidToKey.TryGetValue(hash, out string key))
-                    {
-                        // image already exists
-                        img = ImageCache[key, loadFullImage] ?? img;
-                    }
-                    else if (cacheImage)
-                    {
-                        // save guid key
-                        GuidToKey[hash] = path;
-                    }
-                }
+                    img = ImageCache.Deduplicate(hash, loadFullImage, img);
 
-                if (cacheImage)
-                {
-                    // update cache
-                    ImageCache[path, loadFullImage] = img;
-                }
+                ImageCache[path, loadFullImage] = img;
             }
 
             return img;
