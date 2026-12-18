@@ -83,6 +83,8 @@ namespace Flow.Launcher.Plugin.Calculator
                 var groupSep = GetGroupSeparator(decimalSep);
                 var expression = NumberRegex.Replace(search, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
 
+                expression = AutoCloseBrackets(expression);
+
                 // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
                 // https://github.com/FlorianRappl/Mages/issues/132
                 // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
@@ -217,6 +219,84 @@ namespace Flow.Launcher.Plugin.Calculator
             return EmptyResults;
         }
 
+        private static string AutoCloseBrackets(string expression)
+        {
+            var balance = 0;
+            var minBalance = 0;
+            var inString = false;
+            var escaped = false;
+            var inBacktick = false;
+            var inComment = false;
+
+            for (int i = 0; i < expression.Length; i++)
+            {
+                var c = expression[i];
+
+                if (!inComment && !inString)
+                {
+                    if (c == '`')
+                    {
+                        inBacktick = !inBacktick;
+                        continue;
+                    }
+                }
+
+                if (inBacktick)
+                    continue;
+
+                if (!inString && !inBacktick && c == '/' && i + 1 < expression.Length && expression[i + 1] == '*')
+                {
+                    inComment = true;
+                    i++;
+                    continue;
+                }
+
+                if (inComment && c == '*' && i + 1 < expression.Length && expression[i + 1] == '/')
+                {
+                    inComment = false;
+                    i++;
+                    continue;
+                }
+
+                if (inComment)
+                    continue;
+                
+                if (inString)
+                {
+                    if (escaped)
+                        escaped = false;
+                    else if (c == '\\')
+                        escaped = true;
+                    else if (c == '"')
+                        inString = false;
+
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    inString = true;
+                    continue;
+                }
+                
+                switch (c)
+                {
+                    case '(':
+                        balance++;
+                        break;
+                    case ')':
+                        balance--;
+                        break;
+                }
+
+                minBalance = Math.Min(minBalance, balance);
+            }
+
+            return new string('(', -minBalance) +
+                   expression +
+                   new string(')', balance - minBalance);
+        }
+
         private List<Result> GetHistoryResults(string query, string actionKeyword)
         {
             var resultsToReturn = new List<Result>();
@@ -247,6 +327,7 @@ namespace Flow.Launcher.Plugin.Calculator
             string newResult,
             string originalQuery
         )
+
         {
 
             var action = 

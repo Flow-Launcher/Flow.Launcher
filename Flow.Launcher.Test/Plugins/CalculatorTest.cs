@@ -176,6 +176,17 @@ namespace Flow.Launcher.Test.Plugins
         // Parentheses
         [TestCase(@"(1+2)*3", "9")]
         [TestCase(@"2^(1+2)", "8")]
+        // Automatic bracket closing
+        [TestCase(@"(2+3", "5")]
+        [TestCase(@"2+(3*(4", "14")]
+        [TestCase(@"2+3)*4", "20")]
+        [TestCase(@"((2+3", "5")]
+        [TestCase(@"2+3))", "5")]
+        [TestCase("length(\")\")", "1")]
+        [TestCase("length(`)`)", "1")]
+        [TestCase("length(\"(\")", "1")]
+        [TestCase("length(\"a\\\")\")", "3")]
+        [TestCase("5+5/*)*//2", "7.5")]
         // Functions
         [TestCase(@"pow(2,3)", "8")]
         [TestCase(@"min(1,-1,-2)", "-2")]
