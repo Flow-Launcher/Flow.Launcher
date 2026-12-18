@@ -52,15 +52,47 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
             return queryHelper;
         }
 
-        public static string TopLevelDirectoryConstraint(ReadOnlySpan<char> path) => $"directory='file:{path}'";
-        public static string RecursiveDirectoryConstraint(ReadOnlySpan<char> path) => $"scope='file:{path}'";
+        private static string EscapeSqlLiteral(ReadOnlySpan<char> value)
+        {
+            if (!value.Contains('\''))
+                return value.ToString();
+
+            return value.ToString().Replace("'", "''");
+        }
+
+        private static string EscapeLikeLiteral(ReadOnlySpan<char> value)
+        {
+            if (value.IndexOfAny("'[%_") < 0)
+                return value.ToString();
+
+            return value.ToString()
+                .Replace("'", "''")
+                .Replace("[", "[[]")
+                .Replace("%", "[%]")
+                .Replace("_", "[_]");
+        }
+
+        private static string EscapeContainsLiteral(ReadOnlySpan<char> value)
+        {
+            if (!value.Contains('\'') && !value.Contains('"'))
+                return value.ToString();
+
+            return value.ToString()
+                .Replace("'", "''")
+                .Replace("\"", "\"\"");
+        }
+
+        public static string TopLevelDirectoryConstraint(ReadOnlySpan<char> path) => $"directory='file:{EscapeSqlLiteral(path)}'";
+        public static string RecursiveDirectoryConstraint(ReadOnlySpan<char> path) => $"scope='file:{EscapeSqlLiteral(path)}'";
         
         ///<summary>
         /// Search will be performed on all folders and files on the first level of a specified directory.
         ///</summary>
         public string Directory(ReadOnlySpan<char> path, ReadOnlySpan<char> searchString = default, bool recursive = false)
         {
-            var queryConstraint = searchString.IsWhiteSpace() ? "" : $"AND (System.FileName LIKE '{searchString}%' OR CONTAINS(System.FileName,'\"{searchString}*\"'))";
+            var queryConstraint = searchString.IsWhiteSpace()
+                ? ""
+                : $"AND (System.FileName LIKE '{EscapeLikeLiteral(searchString)}%' OR CONTAINS(System.FileName,'\"{EscapeContainsLiteral(searchString)}*\"'))";
 
             var scopeConstraint = recursive
                 ? RecursiveDirectoryConstraint(path)
@@ -141,6 +173,6 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
         ///<summary>
         /// Set the required WHERE clause restriction to search within file content.
         ///</summary>
-        public static string RestrictionsForFileContentSearch(ReadOnlySpan<char> searchQuery) => $"FREETEXT('{searchQuery}')";
+        public static string RestrictionsForFileContentSearch(ReadOnlySpan<char> searchQuery) => $"FREETEXT('{EscapeSqlLiteral(searchQuery)}')";
     }
 }
