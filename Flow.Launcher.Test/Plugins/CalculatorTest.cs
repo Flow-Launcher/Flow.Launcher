@@ -257,6 +257,16 @@ namespace Flow.Launcher.Test.Plugins
         }
 
         [Test]
+        public void PreprocessExpression_PlaceholderLikeInputDoesNotCollideWithMarkers()
+        {
+            const string commentExpression = "/*\uE000\uE002*/length(\"abc\")";
+            ClassicAssert.AreEqual(commentExpression, PreprocessExpression(commentExpression, ".", ","));
+
+            const string adjacentExpression = "\uE000\uE001length(\"abc\")";
+            ClassicAssert.AreEqual(adjacentExpression, PreprocessExpression(adjacentExpression, ".", ","));
+        }
+
+        [Test]
         public void PreprocessExpression_RewritesFunctionsOutsideQuotedStringLiterals()
         {
             ClassicAssert.AreEqual(
