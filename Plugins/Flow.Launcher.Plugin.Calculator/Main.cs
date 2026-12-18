@@ -367,7 +367,7 @@ namespace Flow.Launcher.Plugin.Calculator
                 return m.Value;
             }
 
-            return $"({arg1}^{arg2})";
+            return $"(({arg1})^({arg2}))";
         }
 
         private static string LogMatchEvaluator(Match m)
