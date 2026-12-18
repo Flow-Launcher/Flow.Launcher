@@ -97,3 +97,6 @@ PowerUnregisterSuspendResumeNotification
 DeviceNotifyCallbackRoutine
 
 MonitorFromWindow
+
+PathCreateFromUrlAlloc
+LocalFree
