@@ -208,12 +208,63 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"sqrt(-1)", "")]
         [TestCase(@"log(0)", "")]
         [TestCase(@"invalid_expression", "")]
+        // String literals should not be rewritten as function calls
+        [TestCase(@"length(""ln(e)"")", "5")]
+        [TestCase(@"length(""log(100)"")", "8")]
+        [TestCase(@"length(""ln (e)"")", "6")]
+        [TestCase(@"length(""log (100)"")", "9")]
+        [TestCase(@"pow(length(""ab""),2)", "4")]
+        [TestCase(@"pow(length(""log(100)""),2)", "64")]
+        [TestCase("pow(length(\"a,((\"),3)", "64")]
+        [TestCase("length(\"a\\\"bc\")", "4")]
+        [TestCase("length(@\"a\"\"bc\")", "4")]
+        [TestCase("pow(length(\"a\\\"bc\"),2)", "16")]
+        [TestCase(@"pow(length(""ab""),length(""cd""))", "4")]
+        [TestCase(@"POW(length(""ab""),2)", "4")]
+        [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
         public void CalculatorTest(string expression, string result)
         {
             _settings.UseThousandsSeparator = false;
             _settings.DecimalSeparator = DecimalSeparator.Dot;
 
             ClassicAssert.AreEqual(GetCalculationResult(expression), result);
+        }
+
+        [Test]
+        public void PreprocessExpression_PreservesQuotedStringLiterals()
+        {
+            ClassicAssert.AreEqual(@"length(""ln(e)"")", PreprocessExpression(@"length(""ln(e)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""log(100)"")", PreprocessExpression(@"length(""log(100)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""LN(E)"")", PreprocessExpression(@"length(""LN(E)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""1.000"")", PreprocessExpression(@"length(""1.000"")", ",", "."));
+            ClassicAssert.AreEqual("length(\"a\\\"bc\")", PreprocessExpression("length(\"a\\\"bc\")", ".", ","));
+            ClassicAssert.AreEqual("length(@\"a\"\"bc\")", PreprocessExpression("length(@\"a\"\"bc\")", ".", ","));
+        }
+
+        [Test]
+        public void PreprocessExpression_RewritesFunctionsOutsideQuotedStringLiterals()
+        {
+            ClassicAssert.AreEqual(
+                @"((length(""ab""))^(2))",
+                PreprocessExpression(@"pow(length(""ab""),2)", ".", ","));
+            ClassicAssert.AreEqual(
+                "((length(\"a,((\"))^(3))",
+                PreprocessExpression("pow(length(\"a,((\"),3)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"(log10(100))",
+                PreprocessExpression(@"log(100)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"(log(e))",
+                PreprocessExpression(@"ln(e)", ".", ","));
+        }
+
+        private static string PreprocessExpression(string expression, string decimalSeparator, string groupSeparator)
+        {
+            var method = typeof(Main).GetMethod("PreprocessExpression", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(method, Is.Not.Null,
+                "Could not find method 'PreprocessExpression' on Flow.Launcher.Plugin.Calculator.Main");
+
+            return (string)method!.Invoke(null, new object[] { expression, decimalSeparator, groupSeparator });
         }
 
         private string GetCalculationResult(string expression)
