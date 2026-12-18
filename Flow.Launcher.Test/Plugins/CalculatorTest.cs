@@ -296,7 +296,7 @@ namespace Flow.Launcher.Test.Plugins
             Assert.That(maskMethod, Is.Not.Null,
                 "Could not find method 'MaskStringLiterals' on Flow.Launcher.Plugin.Calculator.Main");
 
-            var placeholder = (string)getPlaceholderMethod!.Invoke(null, new object[] { 0L })!;
+            var placeholder = (string)getPlaceholderMethod!.Invoke(null, new object[] { input, "\u00A0" })!;
             var stringLiterals = new List<string>();
             var masked = (string)maskMethod!.Invoke(null, new object[] { input, stringLiterals, placeholder })!;
 
