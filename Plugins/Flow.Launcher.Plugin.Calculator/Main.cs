@@ -287,9 +287,14 @@ namespace Flow.Launcher.Plugin.Calculator
                 var stringLiterals = new List<string>();
                 var placeholder = GetStringLiteralPlaceholder(placeholderVariant);
                 var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
+                if (CountStringOccurrences(maskedSearch, placeholder) != stringLiterals.Count)
+                {
+                    continue;
+                }
+
                 var expression = TransformMaskedExpression(maskedSearch, decimalSep, groupSep);
 
-                if (CountStringOccurrences(expression, placeholder) == stringLiterals.Count)
+                if (stringLiterals.Count == 0 || CountStringOccurrences(expression, placeholder) == stringLiterals.Count)
                 {
                     return RestoreStringLiterals(expression, stringLiterals, placeholder);
                 }
