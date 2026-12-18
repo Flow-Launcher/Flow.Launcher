@@ -335,57 +335,190 @@ namespace Flow.Launcher.Plugin.Calculator
         private static string MaskStringLiterals(string expression, List<string> stringLiterals)
         {
             var builder = new StringBuilder(expression.Length);
-            var index = 0;
+            MaskCodeSegment(expression, stringLiterals, builder, 0, false);
+            return builder.ToString();
+        }
+
+        private static (int Index, bool Closed) MaskCodeSegment(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            bool stopAtClosingBrace)
+        {
+            var braceDepth = stopAtClosingBrace ? 1 : 0;
 
             while (index < expression.Length)
             {
-                var start = index;
-                var verbatim = false;
-
-                if (expression[index] == '@' && index + 1 < expression.Length && expression[index + 1] == '"')
+                if (IsStringStart(expression, index, '"'))
                 {
-                    verbatim = true;
-                    index += 2;
-                }
-                else if (expression[index] == '"')
-                {
-                    index++;
-                }
-                else
-                {
-                    builder.Append(expression[index]);
-                    index++;
+                    index = MaskDoubleQuotedString(expression, stringLiterals, builder, index);
                     continue;
                 }
 
-                while (index < expression.Length)
+                if (IsStringStart(expression, index, '`'))
                 {
-                    if (!verbatim && expression[index] == '\\')
+                    index = MaskInterpolatedString(expression, stringLiterals, builder, index);
+                    continue;
+                }
+
+                if (stopAtClosingBrace && expression[index] == '{')
+                {
+                    braceDepth++;
+                }
+                else if (stopAtClosingBrace && expression[index] == '}')
+                {
+                    braceDepth--;
+                    if (braceDepth == 0)
                     {
-                        index = Math.Min(index + 2, expression.Length);
+                        return (index, true);
+                    }
+                }
+
+                builder.Append(expression[index]);
+                index++;
+            }
+
+            return (index, false);
+        }
+
+        private static bool IsStringStart(string expression, int index, char quote)
+        {
+            return expression[index] == quote
+                || expression[index] == '@' && index + 1 < expression.Length && expression[index + 1] == quote;
+        }
+
+        private static int MaskDoubleQuotedString(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index)
+        {
+            var start = index;
+            var verbatim = expression[index] == '@';
+            index += verbatim ? 2 : 1;
+
+            while (index < expression.Length)
+            {
+                if (!verbatim && expression[index] == '\\')
+                {
+                    index = Math.Min(index + 2, expression.Length);
+                    continue;
+                }
+
+                if (expression[index] == '"')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '"')
+                    {
+                        index += 2;
                         continue;
                     }
 
-                    if (expression[index] == '"')
-                    {
-                        if (verbatim && index + 1 < expression.Length && expression[index + 1] == '"')
-                        {
-                            index += 2;
-                            continue;
-                        }
-
-                        index++;
-                        break;
-                    }
-
                     index++;
+                    break;
                 }
 
-                stringLiterals.Add(expression[start..index]);
-                builder.Append(StringLiteralPlaceholder);
+                index++;
             }
 
-            return builder.ToString();
+            stringLiterals.Add(expression[start..index]);
+            builder.Append(StringLiteralPlaceholder);
+            return index;
+        }
+
+        // Interpolated strings contain executable expressions inside braces,
+        // so only their static text segments can be masked.
+        private static int MaskInterpolatedString(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index)
+        {
+            var verbatim = expression[index] == '@';
+            builder.Append(expression[index]);
+            index++;
+
+            if (verbatim)
+            {
+                builder.Append(expression[index]);
+                index++;
+            }
+
+            var staticStart = index;
+
+            while (index < expression.Length)
+            {
+                if (!verbatim && expression[index] == '\\')
+                {
+                    index = Math.Min(index + 2, expression.Length);
+                    continue;
+                }
+
+                if (expression[index] == '`')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '`')
+                    {
+                        index += 2;
+                        continue;
+                    }
+
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+                    builder.Append(expression[index]);
+                    index++;
+                    return index;
+                }
+
+                if (expression[index] == '{')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '{')
+                    {
+                        index += 2;
+                        continue;
+                    }
+
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+                    builder.Append(expression[index]);
+                    index++;
+
+                    var (expressionEnd, closed) = MaskCodeSegment(expression, stringLiterals, builder, index, true);
+                    index = expressionEnd;
+                    if (closed)
+                    {
+                        builder.Append(expression[index]);
+                        index++;
+                    }
+
+                    staticStart = index;
+                    continue;
+                }
+
+                if (verbatim && expression[index] == '}' && index + 1 < expression.Length && expression[index + 1] == '}')
+                {
+                    index += 2;
+                    continue;
+                }
+
+                index++;
+            }
+
+            MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index);
+            return index;
+        }
+
+        private static void MaskInterpolatedStaticText(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int start,
+            int end)
+        {
+            if (start == end)
+            {
+                return;
+            }
+
+            stringLiterals.Add(expression[start..end]);
+            builder.Append(StringLiteralPlaceholder);
         }
 
         private static string RestoreStringLiterals(string expression, List<string> stringLiterals)
