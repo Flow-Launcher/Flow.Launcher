@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Controls;
 using Flow.Launcher.Plugin.Calculator.Storage;
@@ -75,49 +76,9 @@ namespace Flow.Launcher.Plugin.Calculator
                 // Keep the user's original input so the history shows what they typed
                 // rather than the normalized expression used for evaluation.
                 var originalQuery = query.Search;
-                bool isFunctionPresent = FunctionRegex.IsMatch(search);
-                // Mages is case sensitive, so we need to convert all function names to lower case.
-                search = FunctionRegex.Replace(search, m => m.Value.ToLowerInvariant());
-
                 var decimalSep = GetDecimalSeparator();
                 var groupSep = GetGroupSeparator(decimalSep);
-                var expression = NumberRegex.Replace(search, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
-
-                // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
-                // https://github.com/FlorianRappl/Mages/issues/132
-                // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
-                // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = PowRegex.Replace(previous, PowMatchEvaluator);
-                    } while (previous != expression);
-                }
-                // WORKAROUND END
-
-                // WORKAROUND START: The 'log' & 'ln' function in Mages v3.0.0 are broken.
-                // https://github.com/FlorianRappl/Mages/issues/137
-                // We bypass it by rewriting any log & ln expression to the equivalent (log10 & log) expression
-                // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = LogRegex.Replace(previous, LogMatchEvaluator);
-                    } while (previous != expression);
-                }
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = LnRegex.Replace(previous, LnMatchEvaluator);
-                    } while (previous != expression);
-                }
-                // WORKAROUND END
+                var expression = PreprocessExpression(search, decimalSep, groupSep);
 
                 var result = MagesEngine.Interpret(expression);
 
@@ -317,6 +278,140 @@ namespace Flow.Launcher.Plugin.Calculator
                 Context.API.ChangeQuery(fullQuery, true);
                 return false;
             };
+        }
+
+        private static string PreprocessExpression(string search, string decimalSep, string groupSep)
+        {
+            var stringLiterals = new List<string>();
+            var maskedSearch = MaskStringLiterals(search, stringLiterals);
+
+            bool isFunctionPresent = FunctionRegex.IsMatch(maskedSearch);
+            // Mages is case sensitive, so we need to convert all function names to lower case.
+            maskedSearch = FunctionRegex.Replace(maskedSearch, m => m.Value.ToLowerInvariant());
+
+            var expression = NumberRegex.Replace(maskedSearch, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
+
+            // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
+            // https://github.com/FlorianRappl/Mages/issues/132
+            // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
+            // before the engine sees it. This loop handles nested calls.
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = PowRegex.Replace(previous, PowMatchEvaluator);
+                } while (previous != expression);
+            }
+            // WORKAROUND END
+
+            // WORKAROUND START: The 'log' & 'ln' function in Mages v3.0.0 are broken.
+            // https://github.com/FlorianRappl/Mages/issues/137
+            // We bypass it by rewriting any log & ln expression to the equivalent (log10 & log) expression
+            // before the engine sees it. This loop handles nested calls.
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = LogRegex.Replace(previous, LogMatchEvaluator);
+                } while (previous != expression);
+            }
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = LnRegex.Replace(previous, LnMatchEvaluator);
+                } while (previous != expression);
+            }
+            // WORKAROUND END
+
+            return RestoreStringLiterals(expression, stringLiterals);
+        }
+
+        private const char StringLiteralPlaceholder = '\uE000';
+
+        private static string MaskStringLiterals(string expression, List<string> stringLiterals)
+        {
+            var builder = new StringBuilder(expression.Length);
+            var index = 0;
+
+            while (index < expression.Length)
+            {
+                var start = index;
+                var verbatim = false;
+
+                if (expression[index] == '@' && index + 1 < expression.Length && expression[index + 1] == '"')
+                {
+                    verbatim = true;
+                    index += 2;
+                }
+                else if (expression[index] == '"')
+                {
+                    index++;
+                }
+                else
+                {
+                    builder.Append(expression[index]);
+                    index++;
+                    continue;
+                }
+
+                while (index < expression.Length)
+                {
+                    if (!verbatim && expression[index] == '\\')
+                    {
+                        index = Math.Min(index + 2, expression.Length);
+                        continue;
+                    }
+
+                    if (expression[index] == '"')
+                    {
+                        if (verbatim && index + 1 < expression.Length && expression[index + 1] == '"')
+                        {
+                            index += 2;
+                            continue;
+                        }
+
+                        index++;
+                        break;
+                    }
+
+                    index++;
+                }
+
+                stringLiterals.Add(expression[start..index]);
+                builder.Append(StringLiteralPlaceholder);
+            }
+
+            return builder.ToString();
+        }
+
+        private static string RestoreStringLiterals(string expression, List<string> stringLiterals)
+        {
+            if (stringLiterals.Count == 0)
+            {
+                return expression;
+            }
+
+            var builder = new StringBuilder(expression.Length);
+            var literalIndex = 0;
+
+            foreach (var character in expression)
+            {
+                if (character == StringLiteralPlaceholder && literalIndex < stringLiterals.Count)
+                {
+                    builder.Append(stringLiterals[literalIndex]);
+                    literalIndex++;
+                }
+                else
+                {
+                    builder.Append(character);
+                }
+            }
+
+            return builder.ToString();
         }
 
         private static string PowMatchEvaluator(Match m)
