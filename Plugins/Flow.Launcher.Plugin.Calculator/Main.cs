@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Controls;
 using Flow.Launcher.Plugin.Calculator.Storage;
@@ -89,28 +90,14 @@ namespace Flow.Launcher.Plugin.Calculator
                 // https://github.com/FlorianRappl/Mages/issues/132
                 // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
                 // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = PowRegex.Replace(previous, PowMatchEvaluator);
-                    } while (previous != expression);
-                }
+                expression = ApplyRewriteOutsideStrings(expression, PowRegex, PowMatchEvaluator);
                 // WORKAROUND END
 
                 // WORKAROUND START: The 'log' & 'ln' function in Mages v3.0.0 are broken.
                 // https://github.com/FlorianRappl/Mages/issues/137
                 // We bypass it by rewriting any log & ln expression to the equivalent (log10 & log) expression
                 // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = LogRegex.Replace(previous, LogMatchEvaluator);
-                    } while (previous != expression);
-                }
+                expression = ApplyRewriteOutsideStrings(expression, LogRegex, LogMatchEvaluator);
                 {
                     string previous;
                     do
@@ -245,7 +232,7 @@ namespace Flow.Launcher.Plugin.Calculator
                 if (inBacktick)
                     continue;
 
-                if (!inString && !inBacktick && c == '/' && i + 1 < expression.Length && expression[i + 1] == '*')
+                if (!inComment && !inString && !inBacktick && c == '/' && i + 1 < expression.Length && expression[i + 1] == '*')
                 {
                     inComment = true;
                     i++;
@@ -479,6 +466,113 @@ namespace Flow.Launcher.Plugin.Calculator
             // ln(x) -> log(x)   (natural log)
             return $"(log({arg}))";
         }
+
+        /// <summary>
+        /// Applies a regex replacement while respecting string literal boundaries.
+        /// String literals (both "..." and `...`) are temporarily masked before replacement
+        /// and restored afterward, preventing function rewrites from matching inside strings.
+        /// </summary>
+        private static string ApplyRewriteOutsideStrings(string expression, Regex regex, MatchEvaluator evaluator)
+        {
+            // Find all string literal ranges (both "..." and `...`)
+            var stringRanges = new List<(int start, int end)>();
+            var inString = false;
+            var inBacktick = false;
+            var escapeNext = false;
+
+            for (int i = 0; i < expression.Length; i++)
+            {
+                char c = expression[i];
+
+                if (inBacktick)
+                {
+                    if (escapeNext)
+                        escapeNext = false;
+                    else if (c == '\\')
+                        escapeNext = true;
+                    else if (c == '`')
+                        inBacktick = false;
+
+                    continue;
+                }
+
+                if (c == '`')
+                {
+                    inBacktick = true;
+                    continue;
+                }
+
+                if (inString)
+                {
+                    if (escapeNext)
+                    {
+                        escapeNext = false;
+                    }
+                    else if (c == '\\')
+                    {
+                        escapeNext = true;
+                    }
+                    else if (c == '"')
+                    {
+                        // Find the matching opening quote
+                        int stringStart = i - 1;
+                        while (stringStart >= 0 && expression[stringStart] == '\\')
+                            stringStart--;
+                        // If the number of backslashes before the quote is even, it's a real quote
+                        int count = i - 1 - stringStart;
+                        if (count % 2 == 0)
+                        {
+                            // Include the quotes in the range
+                            stringRanges.Add((stringStart, i));
+                            inString = false;
+                        }
+                        else
+                        {
+                            // Odd number of escapes, still inside string
+                            inString = true;
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    inString = true;
+                    continue;
+                }
+            }
+
+            // Mask string literals by replacing them with placeholders
+            var sb = new StringBuilder(expression);
+            // Process ranges in reverse order to maintain correct positions
+            foreach (var (start, end) in stringRanges.OrderByDescending(r => r.start))
+            {
+                string placeholder = $"__STRING_LIT_{start}__";
+                sb.Remove(start, end - start + 1);
+                sb.Insert(start, placeholder);
+            }
+
+            // Apply the regex replacement
+            var result = regex.Replace(sb.ToString(), m => evaluator(m));
+
+            // Restore string literals - replace placeholders back
+            // Process in reverse order (right to left) to maintain correct positions
+            var placeholders = new Dictionary<string, string>();
+            for (int i = 0; i < stringRanges.Count; i++)
+            {
+                var (start, end) = stringRanges[i];
+                placeholders.Add($"__STRING_LIT_{start}__", expression.Substring(start, end - start + 1));
+            }
+
+            foreach (var (placeholder, original) in placeholders)
+            {
+                result = result.Replace(placeholder, original);
+            }
+
+            return result;
+        }
+
         private static string NormalizeNumber(string numberStr, bool isFunctionPresent, string decimalSep, string groupSep)
         {
             if (isFunctionPresent)
