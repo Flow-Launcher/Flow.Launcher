@@ -21,6 +21,7 @@ namespace Flow.Launcher.Infrastructure.Image
         // The hash index must neither retain evicted bitmaps nor keep their paths alive.
         private readonly ConcurrentLfu<(string Hash, bool FullImage), WeakReference<ImageSource>> _imagesByHash =
             new(MaxIcons + MaxPreviews);
+        private readonly Lock _deduplicationLock = new();
 
         public void Initialize(IEnumerable<(string, bool)> usage)
         {
@@ -38,13 +39,17 @@ namespace Flow.Launcher.Infrastructure.Image
         internal ImageSource Deduplicate(string hash, bool isFullImage, ImageSource image)
         {
             var key = (hash, isFullImage);
-            if (_imagesByHash.TryGet(key, out var reference) && reference.TryGetTarget(out var existing))
+            // Concurrent loads must agree on one image even when a weak target has expired.
+            lock (_deduplicationLock)
             {
-                return existing;
-            }
+                if (_imagesByHash.TryGet(key, out var reference) && reference.TryGetTarget(out var existing))
+                {
+                    return existing;
+                }
 
-            _imagesByHash.AddOrUpdate(key, new WeakReference<ImageSource>(image));
-            return image;
+                _imagesByHash.AddOrUpdate(key, new WeakReference<ImageSource>(image));
+                return image;
+            }
         }
 
         public ImageSource this[string path, bool isFullImage = false]

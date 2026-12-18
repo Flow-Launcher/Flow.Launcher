@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using Flow.Launcher.Infrastructure.Image;
@@ -60,6 +61,34 @@ namespace Flow.Launcher.Test
             Assert.That(cache.ContainsKey("icon", false), Is.True);
             Assert.That(cache.ContainsKey("preview", true), Is.False);
             Assert.That(cache.GetIconKeys(), Is.EqualTo(new[] { ("icon", false) }));
+        }
+
+        [Test]
+        public async Task Deduplicate_ConcurrentLoadsReturnTheSamePreview()
+        {
+            var cache = new ImageCache();
+            var hashes = Enumerable.Range(0, 64).Select(i => i.ToString()).ToArray();
+            using var start = new Barrier(2);
+
+            ImageSource[] LoadPreviews()
+            {
+                var image = new DrawingImage();
+                image.Freeze();
+                var results = new ImageSource[hashes.Length];
+                for (var i = 0; i < hashes.Length; i++)
+                {
+                    // Race the first lookup of each hash and keep both results alive.
+                    if (!start.SignalAndWait(TimeSpan.FromSeconds(10)))
+                        throw new TimeoutException("Timed out waiting for the other preview load.");
+
+                    results[i] = cache.Deduplicate(hashes[i], true, image);
+                }
+                return results;
+            }
+
+            var loads = await Task.WhenAll(Task.Run(LoadPreviews), Task.Run(LoadPreviews));
+            for (var i = 0; i < hashes.Length; i++)
+                Assert.That(loads[1][i], Is.SameAs(loads[0][i]), $"Hash {hashes[i]}");
         }
 
         [Test]
