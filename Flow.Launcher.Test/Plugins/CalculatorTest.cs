@@ -198,6 +198,21 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"ln(e)", "1")]
         [TestCase(@"ln(sqrt(e))", "0.5")]
         [TestCase(@"abs(-5)", "5")]
+        // Whitespace before function parentheses
+        [TestCase(@"pow (2,3)", "8")]
+        [TestCase(@"pow (sqrt (4), 3)", "8")]
+        [TestCase(@"pow  ( 2 , 3 )", "8")]
+        [TestCase(@"POW (SQRT (4),3)", "8")]
+        [TestCase(@"log (100)", "2")]
+        [TestCase(@"log (sqrt (10000))", "2")]
+        [TestCase(@"ln (e)", "1")]
+        [TestCase(@"ln (sqrt (e))", "0.5")]
+        [TestCase(@"ln (ln (e))", "0")]
+        [TestCase(@"min (2, 3)", "2")]
+        [TestCase(@"sqrt (16)", "4")]
+        [TestCase(@"sin (0)", "0")]
+        [TestCase(@"log10 (100)", "2")]
+        [TestCase(@"abs (-5)", "5")]
         // Constants
         [TestCase(@"pi", "3.1415926536")]
         // Complex expressions
