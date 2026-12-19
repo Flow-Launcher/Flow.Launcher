@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +12,7 @@ using NUnit.Framework.Legacy;
 using ProgramMain = Flow.Launcher.Plugin.Program.Main;
 using ProgramSettings = Flow.Launcher.Plugin.Program.Settings;
 using ProgramWin32 = Flow.Launcher.Plugin.Program.Programs.Win32;
+using ProgramIProgram = Flow.Launcher.Plugin.Program.Programs.IProgram;
 using UwpApp = Flow.Launcher.Plugin.Program.Programs.UWPApp;
 
 namespace Flow.Launcher.Test.Plugins
@@ -81,6 +83,95 @@ namespace Flow.Launcher.Test.Plugins
 
             ClassicAssert.AreEqual(1, results.Count);
             ClassicAssert.AreEqual("Visual Studio Code", results[0].Title);
+        }
+
+        [Test]
+        public async Task QueryAsync_UsesLockedUwpSnapshotForDuplicateDirectoryFilterAsync()
+        {
+            var windowsAppPath = typeof(ProgramMain).GetField("WindowsAppPath", BindingFlags.NonPublic | BindingFlags.Static)
+                ?.GetValue(null) as string;
+            var duplicateDirectory = Path.Combine(windowsAppPath, "Contoso");
+            var divergingUwps = new SnapshotThenLiveList([CreateUwpApp(duplicateDirectory)]);
+            var probe = new ProbeWin32
+            {
+                Name = "Contoso Probe",
+                ParentDirectory = duplicateDirectory,
+                Enabled = true,
+                Valid = true
+            };
+
+            SetStaticField("_win32sLock", new SemaphoreSlim(1, 1));
+            SetStaticField("_uwpsLock", new SemaphoreSlim(1, 1));
+            SetStaticProperty("_settings", new ProgramSettings { HideDuplicatedWindowsApp = true });
+            SetStaticProperty("_win32s", new List<ProgramWin32> { probe });
+            SetStaticProperty("_uwps", divergingUwps);
+            SetStaticProperty("Context", new PluginInitContext());
+            ResetProgramCache();
+            ProbeWin32.ResultCalls = 0;
+
+            var query = new Query
+            {
+                Search = "contoso",
+                SearchTerms = ["contoso"],
+                TrimmedQuery = "contoso",
+                ActionKeyword = string.Empty
+            };
+
+            var results = await new ProgramMain().QueryAsync(query, CancellationToken.None);
+
+            ClassicAssert.AreEqual(1, divergingUwps.CopyToCalls);
+            ClassicAssert.AreEqual(0, divergingUwps.Count);
+            ClassicAssert.AreEqual(0, ProbeWin32.ResultCalls);
+            ClassicAssert.AreEqual(0, results.Count);
+        }
+
+        private static UwpApp CreateUwpApp(string location)
+        {
+            var constructor = typeof(UwpApp).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance,
+                binder: null, Type.EmptyTypes, modifiers: null);
+            if (constructor == null)
+                Assert.Fail("Could not find UWPApp constructor.");
+
+            var app = (UwpApp)constructor.Invoke(null);
+            app.Location = location;
+            app.Enabled = false;
+            app.DisplayName = "Snapshot UWP";
+            app.UniqueIdentifier = "snapshot-uwp";
+            return app;
+        }
+
+        private sealed class SnapshotThenLiveList : List<UwpApp>, ICollection<UwpApp>
+        {
+            private bool diverged;
+
+            public SnapshotThenLiveList(IEnumerable<UwpApp> snapshotState)
+            {
+                AddRange(snapshotState);
+            }
+
+            public int CopyToCalls { get; private set; }
+
+            // Mutating immediately after the copy produces deterministic snapshot/live states without timing.
+            public new void CopyTo(UwpApp[] array, int arrayIndex)
+            {
+                CopyToCalls++;
+                base.CopyTo(array, arrayIndex);
+                if (diverged) return;
+
+                diverged = true;
+                Clear();
+            }
+        }
+
+        private sealed class ProbeWin32 : ProgramWin32, ProgramIProgram
+        {
+            public static int ResultCalls;
+
+            public new Result Result(string query, IPublicAPI api)
+            {
+                Interlocked.Increment(ref ResultCalls);
+                return null;
+            }
         }
 
         private static Mock<IPublicAPI> CreateApi(CancellationTokenSource cancellation, TaskCompletionSource<bool> searchStarted)
