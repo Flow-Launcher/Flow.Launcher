@@ -78,6 +78,13 @@ namespace Flow.Launcher.Plugin.Program
 
         private static readonly string WindowsAppPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
 
+        private static T[] Snapshot<T>(ICollection<T> source)
+        {
+            var snapshot = new T[source.Count];
+            source.CopyTo(snapshot, 0);
+            return snapshot;
+        }
+
         public async Task<List<Result>> QueryAsync(Query query, CancellationToken token)
         {
             try
@@ -102,13 +109,13 @@ namespace Flow.Launcher.Plugin.Program
                         }
 
                         // Preparing UWP programs
-                        List<UWPApp> uwps;
+                        UWPApp[] uwps;
                         bool uwpsLockAcquired = false;
                         try
                         {
                             await _uwpsLock.WaitAsync(token);
                             uwpsLockAcquired = true;
-                            uwps = [.. _uwps];
+                            uwps = Snapshot(_uwps);
                         }
                         finally
                         {
