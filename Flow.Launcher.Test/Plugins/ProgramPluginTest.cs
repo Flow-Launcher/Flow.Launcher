@@ -91,7 +91,7 @@ namespace Flow.Launcher.Test.Plugins
             var windowsAppPath = typeof(ProgramMain).GetField("WindowsAppPath", BindingFlags.NonPublic | BindingFlags.Static)
                 ?.GetValue(null) as string;
             var duplicateDirectory = Path.Combine(windowsAppPath, "Contoso");
-            var divergingUwps = new SnapshotThenLiveList([CreateUwpApp(duplicateDirectory)]);
+            var divergingUwps = new SnapshotThenLiveList([CreateUwpApp(duplicateDirectory, enabled: true)]);
             var probe = new ProbeWin32
             {
                 Name = "Contoso Probe",
@@ -105,7 +105,7 @@ namespace Flow.Launcher.Test.Plugins
             SetStaticProperty("_settings", new ProgramSettings { HideDuplicatedWindowsApp = true });
             SetStaticProperty("_win32s", new List<ProgramWin32> { probe });
             SetStaticProperty("_uwps", divergingUwps);
-            SetStaticProperty("Context", new PluginInitContext());
+            SetStaticProperty("Context", CreateNoMatchContext());
             ResetProgramCache();
             ProbeWin32.ResultCalls = 0;
 
@@ -125,7 +125,44 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.AreEqual(0, results.Count);
         }
 
-        private static UwpApp CreateUwpApp(string location)
+        [Test]
+        public async Task QueryAsync_DoesNotUseDisabledUwpForDuplicateDirectoryFilterAsync()
+        {
+            var windowsAppPath = typeof(ProgramMain).GetField("WindowsAppPath", BindingFlags.NonPublic | BindingFlags.Static)
+                ?.GetValue(null) as string;
+            var duplicateDirectory = Path.Combine(windowsAppPath, "Contoso");
+            var probe = new ProbeWin32
+            {
+                Name = "Contoso Probe",
+                ParentDirectory = duplicateDirectory,
+                Enabled = true,
+                Valid = true
+            };
+
+            SetStaticField("_win32sLock", new SemaphoreSlim(1, 1));
+            SetStaticField("_uwpsLock", new SemaphoreSlim(1, 1));
+            SetStaticProperty("_settings", new ProgramSettings { HideDuplicatedWindowsApp = true });
+            SetStaticProperty("_win32s", new List<ProgramWin32> { probe });
+            SetStaticProperty("_uwps", new List<UwpApp> { CreateUwpApp(duplicateDirectory, enabled: false) });
+            SetStaticProperty("Context", CreateNoMatchContext());
+            ResetProgramCache();
+            ProbeWin32.ResultCalls = 0;
+
+            var query = new Query
+            {
+                Search = "contoso",
+                SearchTerms = ["contoso"],
+                TrimmedQuery = "contoso",
+                ActionKeyword = string.Empty
+            };
+
+            var results = await new ProgramMain().QueryAsync(query, CancellationToken.None);
+
+            ClassicAssert.AreEqual(1, ProbeWin32.ResultCalls);
+            ClassicAssert.AreEqual(0, results.Count);
+        }
+
+        private static UwpApp CreateUwpApp(string location, bool enabled)
         {
             var constructor = typeof(UwpApp).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance,
                 binder: null, Type.EmptyTypes, modifiers: null);
@@ -134,7 +171,7 @@ namespace Flow.Launcher.Test.Plugins
 
             var app = (UwpApp)constructor.Invoke(null);
             app.Location = location;
-            app.Enabled = false;
+            app.Enabled = enabled;
             app.DisplayName = "Snapshot UWP";
             app.UniqueIdentifier = "snapshot-uwp";
             return app;
@@ -172,6 +209,14 @@ namespace Flow.Launcher.Test.Plugins
                 Interlocked.Increment(ref ResultCalls);
                 return null;
             }
+        }
+
+        private static PluginInitContext CreateNoMatchContext()
+        {
+            var api = new Mock<IPublicAPI>();
+            api.Setup(x => x.FuzzySearch(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new MatchResult(false, SearchPrecisionScore.Regular));
+            return new PluginInitContext { API = api.Object };
         }
 
         private static Mock<IPublicAPI> CreateApi(CancellationTokenSource cancellation, TaskCompletionSource<bool> searchStarted)
