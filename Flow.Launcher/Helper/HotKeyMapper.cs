@@ -150,16 +150,25 @@ internal static class HotKeyMapper
 
     internal static void SetCustomQueryHotkey(CustomPluginHotkey hotkey)
     {
-        SetHotkey(hotkey.Hotkey, (s, e) =>
-        {
-            if (_mainViewModel.ShouldIgnoreHotkeys())
-                return;
+        SetHotkey(hotkey.Hotkey, (s, e) => OnCustomQueryHotkey(hotkey));
+    }
 
-            App.API.ShowMainWindow();
-            // Make sure to go back to the query results page first since it can cause issues if current page is context menu
-            App.API.BackToQueryResults();
-            App.API.ChangeQuery(hotkey.ActionKeyword, true);
-        });
+    internal static void OnCustomQueryHotkey(CustomPluginHotkey hotkey)
+    {
+        // The settings window can register this hotkey before Initialize() ran, see ToggleFlowLauncherIfReady
+        if (_mainViewModel == null)
+        {
+            App.API?.LogWarn(ClassName, "Custom query hotkey pressed before Flow Launcher finished starting up, ignoring it.");
+            return;
+        }
+
+        if (_mainViewModel.ShouldIgnoreHotkeys())
+            return;
+
+        App.API.ShowMainWindow();
+        // Make sure to go back to the query results page first since it can cause issues if current page is context menu
+        App.API.BackToQueryResults();
+        App.API.ChangeQuery(hotkey.ActionKeyword, true);
     }
 
     internal static bool CheckAvailability(HotkeyModel currentHotkey)
