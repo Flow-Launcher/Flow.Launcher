@@ -48,6 +48,19 @@ public static class ArkeProtocol
     /// <exception cref="JsonException">The text is not a reply of the expected shape.</exception>
     public static List<SearchResult> ParseSearchReply(string reply)
     {
+        try
+        {
+            return ReadHits(reply);
+        }
+        catch (InvalidOperationException e)
+        {
+            // thrown by JsonElement for a value of another type than expected
+            throw new JsonException("Arke's reply has a value of an unexpected type", e);
+        }
+    }
+
+    private static List<SearchResult> ReadHits(string reply)
+    {
         using var document = JsonDocument.Parse(reply);
         var root = document.RootElement;
 

@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Flow.Launcher.Plugin.Explorer.Exceptions;
 using Flow.Launcher.Plugin.Explorer.Search.IProvider;
+using Windows.Win32;
+using Windows.Win32.System.Threading;
 
 namespace Flow.Launcher.Plugin.Explorer.Search.Arke;
 
@@ -50,6 +54,10 @@ public class ArkeSearchManager : IIndexProvider
         {
             throw Unavailable(e, executable);
         }
+        catch (JsonException e)
+        {
+            throw UnreadableReply(e);
+        }
 
         foreach (var result in results.Take(Settings.MaxResult))
         {
@@ -60,7 +68,7 @@ public class ArkeSearchManager : IIndexProvider
         }
     }
 
-    private static async Task<string> SendAsync(string executable, string request, CancellationToken token)
+    private async Task<string> SendAsync(string executable, string request, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(ReplyTimeout);
@@ -75,7 +83,19 @@ public class ArkeSearchManager : IIndexProvider
         startInfo.ArgumentList.Add("--api");
         startInfo.ArgumentList.Add(request);
 
-        using var process = Process.Start(startInfo);
+        Process started;
+        try
+        {
+            started = Process.Start(startInfo);
+        }
+        catch (Win32Exception e)
+        {
+            // Damaged or blocked. Look again next time, another copy may be running by then.
+            _executablePath = null;
+            throw CouldNotRun(e);
+        }
+
+        using var process = started;
         try
         {
             var reply = await process.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
@@ -119,27 +139,31 @@ public class ArkeSearchManager : IIndexProvider
         var processes = Process.GetProcessesByName(ProcessName);
         try
         {
-            foreach (var process in processes)
-            {
-                try
-                {
-                    var path = process.MainModule?.FileName;
-                    if (!string.IsNullOrEmpty(path))
-                        return path;
-                }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-                {
-                    // no access to this process, or it has just exited
-                }
-            }
-
-            return null;
+            return processes
+                .Select(process => GetExecutablePath(process.Id))
+                .FirstOrDefault(path => path != null);
         }
         finally
         {
             foreach (var process in processes)
                 process.Dispose();
         }
+    }
+
+    // Not Process.MainModule: it needs more access than Flow has to an Arke run as administrator
+    private static string GetExecutablePath(int processId)
+    {
+        using var process = PInvoke.OpenProcess_SafeHandle(
+            PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)processId);
+        if (process.IsInvalid)
+            return null;
+
+        Span<char> path = new char[1024];
+        var length = (uint)path.Length;
+
+        return PInvoke.QueryFullProcessImageName(process, PROCESS_NAME_FORMAT.PROCESS_NAME_WIN32, path, ref length)
+            ? path[..(int)length].ToString()
+            : null;
     }
 
     private static string FindInstalledExecutable()
@@ -157,11 +181,34 @@ public class ArkeSearchManager : IIndexProvider
         Localize.plugin_explorer_arke_click_to_download(),
         Localize.plugin_explorer_arke_not_installed(),
         Constants.GeneralSearchErrorImagePath,
-        _ =>
-        {
-            Main.Context.API.OpenUrl(DownloadUrl);
-            return ValueTask.FromResult(true);
-        });
+        OpenDownloadPage);
+
+    private static EngineNotAvailableException CouldNotRun(Win32Exception error)
+    {
+        Main.Context.API.LogException(nameof(ArkeSearchManager), "Failed to run Arke", error);
+
+        return new EngineNotAvailableException(EngineName,
+            Localize.plugin_explorer_arke_click_to_download(),
+            Localize.plugin_explorer_arke_could_not_run(),
+            Constants.GeneralSearchErrorImagePath,
+            OpenDownloadPage);
+    }
+
+    private static EngineNotAvailableException UnreadableReply(JsonException error)
+    {
+        Main.Context.API.LogException(nameof(ArkeSearchManager), "Failed to read Arke's reply", error);
+
+        return new EngineNotAvailableException(EngineName,
+            Localize.plugin_explorer_arke_try_again(),
+            Localize.plugin_explorer_arke_bad_reply(),
+            Constants.GeneralSearchErrorImagePath);
+    }
+
+    private static ValueTask<bool> OpenDownloadPage(ActionContext context)
+    {
+        Main.Context.API.OpenUrl(DownloadUrl);
+        return ValueTask.FromResult(true);
+    }
 
     private static EngineNotAvailableException Unavailable(ArkeReplyException reply, string executable)
     {
@@ -201,6 +248,7 @@ public class ArkeSearchManager : IIndexProvider
         {
             Main.Context.API.LogException(nameof(ArkeSearchManager), "Failed to start Arke", e);
             Main.Context.API.ShowMsgError(e.Message);
+            return ValueTask.FromResult(false);
         }
 
         return ValueTask.FromResult(true);

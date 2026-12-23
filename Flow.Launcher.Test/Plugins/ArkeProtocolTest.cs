@@ -96,6 +96,10 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase("not json")]
         [TestCase("[]")]
         [TestCase("""{"v":1}""")]
+        [TestCase("""{"v":1,"hits":[1]}""")]
+        [TestCase("""{"v":1,"hits":[{"path":5}]}""")]
+        [TestCase("""{"v":1,"error":"broken"}""")]
+        [TestCase("""{"v":1,"error":{"message":5}}""")]
         public void GivenUnexpectedText_WhenReplyParsed_ThenJsonExceptionIsThrown(string reply)
         {
             Assert.That(() => ArkeProtocol.ParseSearchReply(reply), Throws.InstanceOf<JsonException>());

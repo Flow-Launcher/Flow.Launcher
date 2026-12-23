@@ -231,6 +231,8 @@
     <system:String x:Key="plugin_explorer_arke_enable_index">Click to open Arke, then turn on Settings > Search > Search this PC</system:String>
     <system:String x:Key="plugin_explorer_arke_no_answer">Arke did not answer in time</system:String>
     <system:String x:Key="plugin_explorer_arke_try_again">Try the search again in a moment</system:String>
+    <system:String x:Key="plugin_explorer_arke_could_not_run">Flow could not run Arke</system:String>
+    <system:String x:Key="plugin_explorer_arke_bad_reply">Flow could not read Arke's reply</system:String>
 
 </ResourceDictionary>
 
