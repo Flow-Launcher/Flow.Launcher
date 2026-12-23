@@ -158,7 +158,8 @@ public class ArkeSearchManager : IIndexProvider
         if (process.IsInvalid)
             return null;
 
-        Span<char> path = new char[1024];
+        // The longest path Windows allows: the call fails rather than cutting a longer one short
+        Span<char> path = new char[short.MaxValue];
         var length = (uint)path.Length;
 
         return PInvoke.QueryFullProcessImageName(process, PROCESS_NAME_FORMAT.PROCESS_NAME_WIN32, path, ref length)
