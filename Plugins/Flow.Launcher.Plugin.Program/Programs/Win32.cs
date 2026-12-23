@@ -504,6 +504,21 @@ namespace Flow.Launcher.Plugin.Program.Programs
             return programs;
         }
 
+        private static IEnumerable<Win32> DesktopPrograms(string[] suffixes, string[] protocols)
+        {
+            return DesktopPrograms(GetDesktopPaths(), suffixes, protocols);
+        }
+
+        internal static IEnumerable<Win32> DesktopPrograms(IEnumerable<string> directories, string[] suffixes,
+            string[] protocols)
+        {
+            var allPrograms = directories
+                .SelectMany(p => EnumerateProgramsInDir(p, suffixes, recursive: false))
+                .Distinct();
+
+            return ExceptDisabledSource(allPrograms).Select(x => GetProgramFromPath(x, protocols));
+        }
+
         private static IEnumerable<Win32> PATHPrograms(string[] suffixes, string[] protocols,
             List<string> commonParents)
         {
@@ -695,6 +710,12 @@ namespace Flow.Launcher.Plugin.Program.Programs
                     autoIndexPrograms = autoIndexPrograms.Concat(startMenu);
                 }
 
+                if (settings.EnableDesktopSource)
+                {
+                    var desktop = DesktopPrograms(suffixes, protocols);
+                    autoIndexPrograms = autoIndexPrograms.Concat(desktop);
+                }
+
                 if (settings.EnablePathSource)
                 {
                     var path = PATHPrograms(settings.GetSuffixes(), protocols, commonParents);
@@ -755,6 +776,16 @@ namespace Flow.Launcher.Plugin.Program.Programs
             return new[] { userStartMenu, commonStartMenu };
         }
 
+        private static IEnumerable<string> GetDesktopPaths()
+        {
+            var userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var commonDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+
+            return new[] { userDesktop, commonDesktop }
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+        }
+
         private static IEnumerable<string> GetStartupPaths()
         {
             var userStartup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
@@ -768,6 +799,8 @@ namespace Flow.Launcher.Plugin.Program.Programs
             var paths = new List<string>();
             if (settings.EnableStartMenuSource)
                 paths.AddRange(GetStartMenuPaths());
+            if (settings.EnableDesktopSource)
+                paths.AddRange(GetDesktopPaths());
 
             var customSources = GetCommonParents(settings.ProgramSources);
             paths.AddRange(customSources);
