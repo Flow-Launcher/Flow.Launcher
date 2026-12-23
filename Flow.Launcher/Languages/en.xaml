@@ -51,6 +51,7 @@
     <system:String x:Key="iconTrayOpen">Open</system:String>
     <system:String x:Key="iconTraySettings">Settings</system:String>
     <system:String x:Key="iconTrayAbout">About</system:String>
+    <system:String x:Key="iconTrayRestart">Restart</system:String>
     <system:String x:Key="iconTrayExit">Exit</system:String>
     <system:String x:Key="closeWindow">Close</system:String>
     <system:String x:Key="copy">Copy</system:String>
