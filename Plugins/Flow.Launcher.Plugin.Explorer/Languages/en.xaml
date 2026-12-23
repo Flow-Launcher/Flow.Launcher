@@ -68,6 +68,7 @@
     <system:String x:Key="plugin_explorer_actionkeyword_enabled">Enabled</system:String>
     <system:String x:Key="plugin_explorer_actionkeyword_enabled_tooltip">When disabled Flow will not execute this search option, and will additionally revert back to '*' to free up the action keyword</system:String>
     <system:String x:Key="plugin_explorer_engine_everything">Everything</system:String>
+    <system:String x:Key="plugin_explorer_engine_arke">Arke</system:String>
     <system:String x:Key="plugin_explorer_engine_windows_index">Windows Index</system:String>
     <system:String x:Key="plugin_explorer_path_enumeration_engine_none">Direct Enumeration</system:String>
     <system:String x:Key="plugin_explorer_file_editor_path">File Editor Path</system:String>
@@ -221,5 +222,15 @@
     <system:String x:Key="MonthsAgo">{0} months ago</system:String>
     <system:String x:Key="OneYearAgo">1 year ago</system:String>
     <system:String x:Key="YearsAgo">{0} years ago</system:String>
+    <!--  Arke  -->
+    <system:String x:Key="plugin_explorer_arke_not_installed">Arke is not installed</system:String>
+    <system:String x:Key="plugin_explorer_arke_click_to_download">Click to open the Arke download page</system:String>
+    <system:String x:Key="plugin_explorer_arke_not_running">Arke is not running</system:String>
+    <system:String x:Key="plugin_explorer_arke_click_to_start">Click to start Arke in the background</system:String>
+    <system:String x:Key="plugin_explorer_arke_index_off">Arke's computer search is turned off</system:String>
+    <system:String x:Key="plugin_explorer_arke_enable_index">Click to open Arke, then turn on Settings > Search > Search this PC</system:String>
+    <system:String x:Key="plugin_explorer_arke_no_answer">Arke did not answer in time</system:String>
+    <system:String x:Key="plugin_explorer_arke_try_again">Try the search again in a moment</system:String>
+
 </ResourceDictionary>
 
