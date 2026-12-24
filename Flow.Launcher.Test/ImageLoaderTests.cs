@@ -197,6 +197,43 @@ namespace Flow.Launcher.Test
 
         #endregion
 
+        #region Shell Thumbnail Options
+
+        [TestCase(".lnk", ThumbnailOptions.IconOnly)]
+        [TestCase(".LNK", ThumbnailOptions.IconOnly)]
+        [TestCase(".txt", ThumbnailOptions.None)]
+        public async Task File_RequestsExpectedShellThumbnailOptionAsync(string extension, ThumbnailOptions expected)
+        {
+            var tempPath = Path.Combine(Path.GetTempPath(), $"image-loader-{Guid.NewGuid():N}{extension}");
+            await File.WriteAllTextAsync(tempPath, "options-test");
+
+            try
+            {
+                var requested = new List<ThumbnailOptions>();
+                ImageLoader.ShellThumbnailLoader = (_, option, _) =>
+                {
+                    requested.Add(option);
+                    return new WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgra32, null);
+                };
+
+                foreach (var loadFullImage in new[] { false, true })
+                {
+                    _ = await ImageLoader.LoadAsync(tempPath, loadFullImage, cacheImage: false);
+                }
+
+                Assert.That(requested, Is.EqualTo(new[] { expected, expected }));
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+        }
+
+        #endregion
+
         #region SVG Rendering
 
         [Test]
