@@ -375,7 +375,8 @@ namespace Flow.Launcher.Plugin.SharedCommands
         ///</summary>
         public static bool IsZipFilePath(string querySearchString, bool checkFileExists = false)
         {
-            if (IsLocationPathString(querySearchString) && querySearchString.Split('.').Last() == "zip")
+            if (IsLocationPathString(querySearchString)
+                && Path.GetExtension(querySearchString).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 if (checkFileExists)
                     return FileExists(querySearchString);
@@ -458,6 +459,9 @@ namespace Flow.Launcher.Plugin.SharedCommands
         /// <returns></returns>
         public static bool PathContains(string parentPath, string subPath, bool allowEqual = false)
         {
+            // Missing Windows special folders return an empty path, not the drive root.
+            if (string.IsNullOrEmpty(parentPath)) return false;
+
             var rel = Path.GetRelativePath(parentPath.EnsureTrailingSlash(), subPath);
             return (rel != "." || allowEqual)
                    && rel != ".."

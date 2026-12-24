@@ -2,10 +2,12 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using Flow.Launcher.Core;
+using Flow.Launcher.Core.Plugin;
 using Flow.Launcher.Infrastructure;
 using Flow.Launcher.Infrastructure.Logger;
 using Flow.Launcher.Infrastructure.UserSettings;
@@ -90,6 +92,108 @@ public partial class SettingsPaneAboutViewModel : BaseModel
     {
         var window = new WelcomeWindow();
         window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OpenTestReportWindow()
+    {
+        var reportWindow = new ReportWindow(
+            new Exception("Dev Tools test exception")
+        );
+        reportWindow.Show();
+    }
+
+    [RelayCommand]
+    private async Task OpenTestProgressWindowAsync()
+    {
+        using var cancellationTokenSource = new CancellationTokenSource();
+
+        await ProgressBoxEx.ShowAsync(
+            Localize.devtoolsProgressWindow(),
+            async reportProgress =>
+            {
+                if (reportProgress == null)
+                    return;
+
+                var duration = TimeSpan.FromMinutes(1);
+                var updateInterval = TimeSpan.FromSeconds(0.5);
+                var totalSteps = (int)(duration.Ticks / updateInterval.Ticks);
+
+                try
+                {
+                    for (var currentStep = 1; currentStep <= totalSteps; currentStep++)
+                    {
+                        await Task.Delay(updateInterval, cancellationTokenSource.Token).ConfigureAwait(false);
+                        reportProgress((double)currentStep / totalSteps * 100);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Progress window cancel action triggers this path.
+                }
+            },
+            cancellationTokenSource.Cancel);
+    }
+
+    [RelayCommand]
+    private void OpenTestPluginUpdateWindow()
+    {
+        var window = new PluginUpdateWindow(new List<PluginUpdateInfo>());
+        window.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OpenTestMessageBox(string buttonType)
+    {
+        MessageBoxButton button;
+        string caption;
+        MessageBoxImage icon;
+
+        switch (buttonType)
+        {
+            case "OK":
+                button = MessageBoxButton.OK;
+                caption = Localize.devtoolsMessageBoxOkLabel();
+                icon = MessageBoxImage.Information;
+                break;
+            case "OKCancel":
+                button = MessageBoxButton.OKCancel;
+                caption = Localize.devtoolsMessageBoxOkCancelLabel();
+                icon = MessageBoxImage.Question;
+                break;
+            case "YesNo":
+                button = MessageBoxButton.YesNo;
+                caption = Localize.devtoolsMessageBoxYesNoLabel();
+                icon = MessageBoxImage.Question;
+                break;
+            case "YesNoCancel":
+                button = MessageBoxButton.YesNoCancel;
+                caption = Localize.devtoolsMessageBoxYesNoCancelLabel();
+                icon = MessageBoxImage.Question;
+                break;
+            default:
+                var ex = new ArgumentException($"Invalid button type: {buttonType}", nameof(buttonType));
+                App.API.LogException(ClassName, "Invalid button type passed for Test MessageBox", ex);
+                App.API.ShowMsg(Localize.devtoolsMessageBoxInvalidButtonType(buttonType));
+                return;
+        }
+
+        var result = MessageBoxEx.Show(Localize.devtoolsMessageBoxTestMessage(), caption, button, icon);
+        var resultText = GetMessageBoxResultText(result);
+        App.API.ShowMsg(Localize.devtoolsMessageBoxResult(caption, resultText));
+    }
+
+    private static string GetMessageBoxResultText(MessageBoxResult result)
+    {
+        return result switch
+        {
+            MessageBoxResult.OK => Localize.commonOK(),
+            MessageBoxResult.Cancel => Localize.commonCancel(),
+            MessageBoxResult.Yes => Localize.commonYes(),
+            MessageBoxResult.No => Localize.commonNo(),
+            MessageBoxResult.None => Localize.none(),
+            _ => result.ToString()
+        };
     }
 
     [RelayCommand]
@@ -284,20 +388,23 @@ public partial class SettingsPaneAboutViewModel : BaseModel
         return GetCacheDir().EnumerateFiles("*", SearchOption.AllDirectories).ToList();
     }
 
-    private static string BytesToReadableString(long bytes)
+    internal static string BytesToReadableString(long bytes)
     {
         const int scale = 1024;
-        string[] orders = { "GB", "MB", "KB", "B" };
-        long max = (long)Math.Pow(scale, orders.Length - 1);
+        string[] orders = { "B", "KB", "MB", "GB" };
+        var orderIndex = 0;
+        long max = 1;
 
-        foreach (string order in orders)
+        if (bytes <= 0) return "0 B";
+
+        while (orderIndex < orders.Length - 1 &&
+               decimal.Round(decimal.Divide(bytes, max), 2) >= scale)
         {
-            if (bytes > max) return $"{decimal.Divide(bytes, max):##.##} {order}";
-
-            max /= scale;
+            max *= scale;
+            orderIndex++;
         }
 
-        return "0 B";
+        return $"{decimal.Divide(bytes, max):##.##} {orders[orderIndex]}";
     }
     
     public string SettingWindowFont
