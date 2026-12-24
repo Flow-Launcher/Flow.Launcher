@@ -283,6 +283,7 @@ namespace Flow.Launcher.Plugin.Explorer
                 {
                     var deleteToRecycleBin = Settings.DeleteToRecycleBin;
                     var confirmBeforeDeleting = Settings.ConfirmBeforeDeleting;
+                    var recycleBinFallback = Settings.RecycleBinFallback;
 
                     try
                     {
@@ -305,7 +306,8 @@ namespace Flow.Launcher.Plugin.Explorer
                             }
                             catch (NotSupportedException)
                             {
-                                if (Context.API.ShowMsgBox(
+                                if (recycleBinFallback == Settings.RecycleBinFallbackOption.Ask &&
+                                    Context.API.ShowMsgBox(
                                         Localize.plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete(record.FullPath),
                                         Localize.plugin_explorer_deletefilefolder(),
                                         MessageBoxButton.OKCancel,

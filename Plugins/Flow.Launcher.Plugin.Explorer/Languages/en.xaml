@@ -55,6 +55,9 @@
     <system:String x:Key="plugin_explorer_default_open_in_file_manager">Hit Enter to open folder in Default File Manager</system:String>
     <system:String x:Key="plugin_explorer_boost_home_folder_score">Prioritize home folders (Documents, Desktop, Downloads, etc.) in search results</system:String>
     <system:String x:Key="plugin_explorer_move_deleted_items_to_recycle_bin">Move deleted files and folders to the Recycle Bin</system:String>
+    <system:String x:Key="plugin_explorer_recycle_bin_not_supported_behavior">When Recycle Bin is not supported</system:String>
+    <system:String x:Key="plugin_explorer_recycle_bin_not_supported_ask">Prompt to permanently delete</system:String>
+    <system:String x:Key="plugin_explorer_recycle_bin_not_supported_permanent_delete">Permanently delete</system:String>
     <system:String x:Key="plugin_explorer_confirm_before_deleting">Confirm before deleting files and folders</system:String>
     <system:String x:Key="plugin_explorer_usewindowsindexfordirectorysearch">Use Index Search For Path Search</system:String>
     <system:String x:Key="plugin_explorer_manageindexoptions">Indexing Options</system:String>

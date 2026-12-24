@@ -43,7 +43,17 @@ namespace Flow.Launcher.Plugin.Explorer
 
         public bool DeleteToRecycleBin { get; set; } = true;
 
+        public RecycleBinFallbackOption RecycleBinFallback { get; set; } = RecycleBinFallbackOption.Ask;
+
         public bool ConfirmBeforeDeleting { get; set; } = true;
+
+        public enum RecycleBinFallbackOption
+        {
+            [Description("plugin_explorer_recycle_bin_not_supported_ask")]
+            Ask,
+            [Description("plugin_explorer_recycle_bin_not_supported_permanent_delete")]
+            PermanentDelete,
+        }
 
         public string SearchActionKeyword { get; set; } = Query.GlobalPluginWildcardSign;
 

@@ -191,18 +191,22 @@ namespace Flow.Launcher.Test
         {
             string tempFile = Path.Combine(Path.GetTempPath(), $"fl_test_{Path.GetRandomFileName()}.txt");
             File.WriteAllText(tempFile, "recycle bin test");
+            bool cleanedUp = false;
 
             try
             {
                 tempFile.MoveToRecycleBin();
 
                 ClassicAssert.IsFalse(File.Exists(tempFile));
+                cleanedUp = TryCleanupRecycledTestItem(tempFile);
+                ClassicAssert.IsTrue(cleanedUp, "Expected file to exist in Recycle Bin.");
             }
             finally
             {
                 if (File.Exists(tempFile))
                     File.Delete(tempFile);
-                CleanupRecycledTestItem(tempFile);
+                if (!cleanedUp)
+                    TryCleanupRecycledTestItem(tempFile);
             }
         }
 
@@ -212,18 +216,22 @@ namespace Flow.Launcher.Test
             string tempDir = Path.Combine(Path.GetTempPath(), $"fl_test_{Path.GetRandomFileName()}");
             Directory.CreateDirectory(tempDir);
             File.WriteAllText(Path.Combine(tempDir, "nested.txt"), "recycle bin dir test");
+            bool cleanedUp = false;
 
             try
             {
                 tempDir.MoveToRecycleBin();
 
                 ClassicAssert.IsFalse(Directory.Exists(tempDir));
+                cleanedUp = TryCleanupRecycledTestItem(tempDir);
+                ClassicAssert.IsTrue(cleanedUp, "Expected directory to exist in Recycle Bin.");
             }
             finally
             {
                 if (Directory.Exists(tempDir))
                     Directory.Delete(tempDir, true);
-                CleanupRecycledTestItem(tempDir);
+                if (!cleanedUp)
+                    TryCleanupRecycledTestItem(tempDir);
             }
         }
 
@@ -232,60 +240,82 @@ namespace Flow.Launcher.Test
         {
             string tempFile = Path.Combine(Path.GetTempPath(), $"fl_mta_{Path.GetRandomFileName()}.txt");
             File.WriteAllText(tempFile, "mta thread test");
+            bool cleanedUp = false;
 
             try
             {
                 await Task.Run(() => tempFile.MoveToRecycleBin());
 
                 ClassicAssert.IsFalse(File.Exists(tempFile));
+                cleanedUp = TryCleanupRecycledTestItem(tempFile);
+                ClassicAssert.IsTrue(cleanedUp, "Expected file to exist in Recycle Bin.");
             }
             finally
             {
                 if (File.Exists(tempFile))
                     File.Delete(tempFile);
-                CleanupRecycledTestItem(tempFile);
+                if (!cleanedUp)
+                    TryCleanupRecycledTestItem(tempFile);
             }
         }
 
-        internal static void CleanupRecycledTestItem(string originalFullPath)
+        internal static bool TryCleanupRecycledTestItem(string originalFullPath)
         {
-            try
+            var normalizedOriginal = Path.GetFullPath(originalFullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var root = Path.GetPathRoot(normalizedOriginal);
+            if (string.IsNullOrEmpty(root))
+                return false;
+
+            var sid = WindowsIdentity.GetCurrent().User?.Value;
+            if (string.IsNullOrEmpty(sid))
+                return false;
+
+            var recycleBinDir = Path.Combine(root, "$Recycle.Bin", sid);
+            if (!Directory.Exists(recycleBinDir))
+                return false;
+
+            foreach (var infoFile in Directory.GetFiles(recycleBinDir, "$I*"))
             {
-                var root = Path.GetPathRoot(originalFullPath);
-                if (string.IsNullOrEmpty(root))
-                    return;
+                var bytes = File.ReadAllBytes(infoFile);
+                string recycledOriginalPath = ParseRecycleBinInfoPath(bytes);
+                if (!string.Equals(recycledOriginalPath, normalizedOriginal, StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-                var sid = WindowsIdentity.GetCurrent().User?.Value;
-                if (string.IsNullOrEmpty(sid))
-                    return;
+                var fileName = Path.GetFileName(infoFile);
+                var dataPath = Path.Combine(recycleBinDir, "$R" + fileName[2..]);
 
-                var recycleBinDir = Path.Combine(root, "$Recycle.Bin", sid);
-                if (!Directory.Exists(recycleBinDir))
-                    return;
+                bool dataExists = File.Exists(dataPath) || Directory.Exists(dataPath);
+                if (!dataExists)
+                    return false;
 
-                var targetBytes = Encoding.Unicode.GetBytes(originalFullPath + "\0");
-                foreach (var infoFile in Directory.GetFiles(recycleBinDir, "$I*"))
-                {
-                    var bytes = File.ReadAllBytes(infoFile);
-                    if (bytes.AsSpan().IndexOf(targetBytes) < 0)
-                        continue;
+                if (File.Exists(dataPath))
+                    File.Delete(dataPath);
+                else if (Directory.Exists(dataPath))
+                    Directory.Delete(dataPath, true);
 
-                    var fileName = Path.GetFileName(infoFile);
-                    var dataPath = Path.Combine(recycleBinDir, "$R" + fileName[2..]);
-
-                    if (File.Exists(dataPath))
-                        File.Delete(dataPath);
-                    else if (Directory.Exists(dataPath))
-                        Directory.Delete(dataPath, true);
-
-                    File.Delete(infoFile);
-                    break;
-                }
+                File.Delete(infoFile);
+                return true;
             }
-            catch
-            {
-                // Best-effort cleanup of test artifact only.
-            }
+
+            return false;
+        }
+
+        private static string ParseRecycleBinInfoPath(byte[] bytes)
+        {
+            if (bytes.Length < 26)
+                return string.Empty;
+
+            long version = BitConverter.ToInt64(bytes, 0);
+            int pathOffset = version >= 2 ? 28 : 24;
+            if (bytes.Length <= pathOffset)
+                return string.Empty;
+
+            var path = Encoding.Unicode.GetString(bytes, pathOffset, bytes.Length - pathOffset);
+            int nullIndex = path.IndexOf('\0');
+            if (nullIndex >= 0)
+                path = path[..nullIndex];
+
+            return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
     }
 }

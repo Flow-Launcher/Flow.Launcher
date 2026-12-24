@@ -207,6 +207,11 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -430,10 +435,31 @@
                     Margin="{StaticResource SettingPanelItemTopBottomMargin}"
                     HorizontalAlignment="Left"
                     Content="{DynamicResource plugin_explorer_move_deleted_items_to_recycle_bin}"
-                    IsChecked="{Binding Settings.DeleteToRecycleBin}" />
+                    IsChecked="{Binding DeleteToRecycleBin}" />
+
+                <TextBlock
+                    Grid.Row="14"
+                    Grid.Column="0"
+                    Margin="28 10 0 10"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource Color05B}"
+                    IsEnabled="{Binding DeleteToRecycleBin}"
+                    Text="{DynamicResource plugin_explorer_recycle_bin_not_supported_behavior}"
+                    Visibility="{Binding RecycleBinFallbackVisibility}" />
+                <ComboBox
+                    Grid.Row="14"
+                    Grid.Column="1"
+                    Margin="{StaticResource SettingPanelItemLeftTopBottomMargin}"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    DisplayMemberPath="Description"
+                    IsEnabled="{Binding DeleteToRecycleBin}"
+                    ItemsSource="{Binding RecycleBinFallbackOptions}"
+                    SelectedItem="{Binding SelectedRecycleBinFallback}"
+                    Visibility="{Binding RecycleBinFallbackVisibility}" />
 
                 <CheckBox
-                    Grid.Row="14"
+                    Grid.Row="15"
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
                     Margin="{StaticResource SettingPanelItemTopBottomMargin}"
@@ -452,6 +478,8 @@
             Style="{StaticResource CustomExpanderStyle}">
             <Grid Margin="32 -10 0 0">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -621,6 +649,8 @@
             Style="{StaticResource CustomExpanderStyle}">
             <Grid Margin="32 -10 0 0">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />

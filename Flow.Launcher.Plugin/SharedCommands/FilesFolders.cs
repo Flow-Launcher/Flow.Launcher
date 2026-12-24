@@ -296,8 +296,18 @@ namespace Flow.Launcher.Plugin.SharedCommands
             var fullPath = NormalizePathForShellOperation(path);
             ValidateRecycleBinSupport(fullPath);
 
-            if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+            try
+            {
+                File.GetAttributes(fullPath);
+            }
+            catch (FileNotFoundException)
+            {
                 throw new FileNotFoundException($"Path not found: {fullPath}", fullPath);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                throw new FileNotFoundException($"Path not found: {fullPath}", fullPath);
+            }
 
             if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
             {
