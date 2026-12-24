@@ -3,8 +3,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Windows.Win32;
+using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
 
 #pragma warning disable IDE0005
@@ -282,29 +285,200 @@ namespace Flow.Launcher.Plugin.SharedCommands
         /// Moves the specified file or directory to the Recycle Bin.
         /// </summary>
         /// <param name="path">The path of the file or directory to move.</param>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="path"/> is null, empty, or whitespace.</exception>
+        /// <exception cref="FileNotFoundException">Thrown when <paramref name="path"/> does not exist.</exception>
+        /// <exception cref="NotSupportedException">Thrown when <paramref name="path"/> cannot be moved to the Recycle Bin.</exception>
         /// <exception cref="OperationCanceledException">Thrown when the operation is canceled.</exception>
         public static void MoveToRecycleBin(this string path)
         {
-            var shellItemGuid = typeof(IShellItem).GUID;
-            PInvoke.SHCreateItemFromParsingName(path, null, in shellItemGuid, out var shellItemObject).ThrowOnFailure();
-            var shellItem = (IShellItem)shellItemObject;
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-            var fileOperation = new FileOperation();
+            var fullPath = NormalizePathForShellOperation(path);
+            ValidateRecycleBinSupport(fullPath);
+
+            if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+                throw new FileNotFoundException($"Path not found: {fullPath}", fullPath);
+
+            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            {
+                MoveToRecycleBinCore(fullPath);
+                return;
+            }
+
+            ExceptionDispatchInfo capturedException = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    MoveToRecycleBinCore(fullPath);
+                }
+                catch (Exception ex)
+                {
+                    capturedException = ExceptionDispatchInfo.Capture(ex);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            thread.Join();
+
+            capturedException?.Throw();
+        }
+
+        private static string NormalizePathForShellOperation(string path)
+        {
+            var fullPath = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(fullPath);
+            if (!string.IsNullOrEmpty(root) && fullPath.Length > root.Length)
+            {
+                fullPath = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            return fullPath;
+        }
+
+        private static void ValidateRecycleBinSupport(string fullPath)
+        {
+            if (fullPath.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                if (!fullPath.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase) ||
+                    fullPath.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new NotSupportedException($"Network or UNC paths cannot be moved to the Recycle Bin: {fullPath}");
+                }
+            }
+
+            var drivePath = fullPath.StartsWith(@"\\?\", StringComparison.OrdinalIgnoreCase)
+                ? fullPath[4..]
+                : fullPath;
+
+            var root = Path.GetPathRoot(drivePath);
+            if (string.IsNullOrEmpty(root) || root.Length < 2 || root[1] != ':')
+                throw new NotSupportedException($"Path does not support the Recycle Bin: {fullPath}");
+
+            var driveInfo = new DriveInfo(root);
+            switch (driveInfo.DriveType)
+            {
+                case DriveType.Network:
+                case DriveType.CDRom:
+                case DriveType.Ram:
+                case DriveType.NoRootDirectory:
+                case DriveType.Unknown:
+                    throw new NotSupportedException($"Drive type '{driveInfo.DriveType}' does not support the Recycle Bin: {fullPath}");
+            }
+        }
+
+        private static void MoveToRecycleBinCore(string fullPath)
+        {
+            PInvoke.SHCreateItemFromParsingName<IShellItem>(fullPath, null, out var shellItem).ThrowOnFailure();
+            IFileOperation fileOperation = null;
             try
             {
-                ((IFileOperation)fileOperation).SetOperationFlags(FILEOPERATION_FLAGS.FOF_ALLOWUNDO | FILEOPERATION_FLAGS.FOFX_RECYCLEONDELETE | FILEOPERATION_FLAGS.FOF_NOCONFIRMATION | FILEOPERATION_FLAGS.FOF_NOERRORUI);
-                ((IFileOperation)fileOperation).DeleteItem(shellItem, null);
-                ((IFileOperation)fileOperation).PerformOperations();
-                ((IFileOperation)fileOperation).GetAnyOperationsAborted(out var aborted);
+                fileOperation = (IFileOperation)new FileOperation();
+                fileOperation.SetOperationFlags(
+                    FILEOPERATION_FLAGS.FOF_ALLOWUNDO |
+                    FILEOPERATION_FLAGS.FOFX_RECYCLEONDELETE |
+                    FILEOPERATION_FLAGS.FOFX_ADDUNDORECORD |
+                    FILEOPERATION_FLAGS.FOF_SILENT |
+                    FILEOPERATION_FLAGS.FOF_NOCONFIRMATION |
+                    FILEOPERATION_FLAGS.FOF_NOERRORUI |
+                    FILEOPERATION_FLAGS.FOFX_EARLYFAILURE);
 
+                var sink = new RecycleBinProgressSink();
+                fileOperation.DeleteItem(shellItem, sink);
+
+                try
+                {
+                    fileOperation.PerformOperations();
+                }
+                catch (COMException ex)
+                {
+                    if (sink.CannotRecycle || IsRecycleBinFailureHResult(ex.HResult))
+                        throw new NotSupportedException($"'{fullPath}' cannot be moved to the Recycle Bin.", ex);
+
+                    if (ex.HResult is E_ABORT or COPYENGINE_E_USER_CANCELLED)
+                        throw new OperationCanceledException("The Recycle Bin operation was canceled.", ex);
+
+                    throw;
+                }
+
+                if (sink.CannotRecycle)
+                    throw new NotSupportedException($"'{fullPath}' cannot be moved to the Recycle Bin.");
+
+                if (sink.DeleteResult.Failed)
+                    sink.DeleteResult.ThrowOnFailure();
+
+                fileOperation.GetAnyOperationsAborted(out var aborted);
                 if (aborted)
-                    throw new OperationCanceledException();
+                    throw new OperationCanceledException("The Recycle Bin operation was canceled.");
+
+                if (sink.PostDeleteCalled && !sink.Recycled)
+                    throw new NotSupportedException($"'{fullPath}' was not moved to the Recycle Bin.");
             }
             finally
             {
-                Marshal.FinalReleaseComObject(fileOperation);
-                Marshal.FinalReleaseComObject(shellItem);
+                if (fileOperation is not null)
+                    Marshal.FinalReleaseComObject(fileOperation);
+                if (shellItem is not null)
+                    Marshal.FinalReleaseComObject(shellItem);
             }
+        }
+
+        private const int E_ABORT = unchecked((int)0x80004004);
+        private const int COPYENGINE_E_USER_CANCELLED = unchecked((int)0x80270000);
+        private const int COPYENGINE_E_RECYCLE_BIN_NOT_FOUND = unchecked((int)0x80270033);
+        private const int COPYENGINE_E_RECYCLE_SIZE_EXCEEDED = unchecked((int)0x80270035);
+        private const int COPYENGINE_E_RECYCLE_FORCE_NUKE = unchecked((int)0x80270036);
+
+        private static bool IsRecycleBinFailureHResult(int hResult) => hResult is
+            COPYENGINE_E_RECYCLE_BIN_NOT_FOUND or
+            COPYENGINE_E_RECYCLE_SIZE_EXCEEDED or
+            COPYENGINE_E_RECYCLE_FORCE_NUKE;
+
+        private sealed class RecycleBinProgressSink : IFileOperationProgressSink
+        {
+            public bool CannotRecycle { get; private set; }
+            public bool PostDeleteCalled { get; private set; }
+            public bool Recycled { get; private set; }
+            public HRESULT DeleteResult { get; private set; }
+
+            public void StartOperations() { }
+            public void FinishOperations(HRESULT hrResult) { }
+            public void PreRenameItem(uint dwFlags, IShellItem psiItem, PCWSTR pszNewName) { }
+            public void PostRenameItem(uint dwFlags, IShellItem psiItem, PCWSTR pszNewName, HRESULT hrRename, IShellItem psiNewlyCreated) { }
+            public void PreMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, PCWSTR pszNewName) { }
+            public void PostMoveItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, PCWSTR pszNewName, HRESULT hrMove, IShellItem psiNewlyCreated) { }
+            public void PreCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, PCWSTR pszNewName) { }
+            public void PostCopyItem(uint dwFlags, IShellItem psiItem, IShellItem psiDestinationFolder, PCWSTR pszNewName, HRESULT hrCopy, IShellItem psiNewlyCreated) { }
+
+            public void PreDeleteItem(uint dwFlags, IShellItem psiItem)
+            {
+                if ((dwFlags & (uint)_TRANSFER_SOURCE_FLAGS.TSF_DELETE_RECYCLE_IF_POSSIBLE) == 0)
+                {
+                    CannotRecycle = true;
+                    throw new COMException("Item cannot be moved to the Recycle Bin.", E_ABORT);
+                }
+            }
+
+            public void PostDeleteItem(uint dwFlags, IShellItem psiItem, HRESULT hrDelete, IShellItem psiNewlyCreated)
+            {
+                PostDeleteCalled = true;
+                DeleteResult = hrDelete;
+                if (IsRecycleBinFailureHResult(hrDelete.Value))
+                {
+                    CannotRecycle = true;
+                }
+                else if (hrDelete.Succeeded && psiNewlyCreated is not null)
+                {
+                    Recycled = true;
+                }
+            }
+
+            public void PreNewItem(uint dwFlags, IShellItem psiDestinationFolder, PCWSTR pszNewName) { }
+            public void PostNewItem(uint dwFlags, IShellItem psiDestinationFolder, PCWSTR pszNewName, PCWSTR pszTemplateName, uint dwFileAttributes, HRESULT hrNew, IShellItem psiNewItem) { }
+            public void UpdateProgress(uint iWorkTotal, uint iWorkSoFar) { }
+            public void ResetTimer() { }
+            public void PauseTimer() { }
+            public void ResumeTimer() { }
         }
 
         /// <summary>

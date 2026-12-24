@@ -1,4 +1,4 @@
-﻿<ResourceDictionary
+<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:system="clr-namespace:System;assembly=mscorlib">
@@ -110,6 +110,7 @@
     <system:String x:Key="plugin_explorer_deletefolder_subtitle">Permanently delete current folder</system:String>
     <system:String x:Key="plugin_explorer_move_to_recycle_bin_subtitle">Move current item to Recycle Bin</system:String>
     <system:String x:Key="plugin_explorer_move_to_recycle_bin_confirmation">Are you sure you want to move {0} to Recycle Bin?</system:String>
+    <system:String x:Key="plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete">Unable to move {0} to Recycle Bin. Do you want to permanently delete it?</system:String>
     <system:String x:Key="plugin_explorer_move_to_recycle_bin_success">Moved to Recycle Bin</system:String>
     <system:String x:Key="plugin_explorer_move_to_recycle_bin_success_detail">Successfully moved {0} to Recycle Bin</system:String>
     <system:String x:Key="plugin_explorer_name">Name</system:String>
