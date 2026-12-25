@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Flow.Launcher.Plugin.Explorer.Search;
+using Flow.Launcher.Plugin.Explorer.Search.Arke;
 using Flow.Launcher.Plugin.Explorer.Search.Everything;
 using Flow.Launcher.Plugin.Explorer.Search.IProvider;
 using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
@@ -86,11 +87,13 @@ namespace Flow.Launcher.Plugin.Explorer
 
         private EverythingSearchManager _everythingManagerInstance;
         private WindowsIndexSearchManager _windowsIndexSearchManager;
+        private ArkeSearchManager _arkeSearchManager;
 
         #region SearchEngine
 
         internal EverythingSearchManager EverythingManagerInstance => _everythingManagerInstance ??= new EverythingSearchManager(this);
         private WindowsIndexSearchManager WindowsIndexSearchManager => _windowsIndexSearchManager ??= new WindowsIndexSearchManager(this);
+        private ArkeSearchManager ArkeSearchManager => _arkeSearchManager ??= new ArkeSearchManager(this);
 
         public IndexSearchEngineOption IndexSearchEngine { get; set; } = IndexSearchEngineOption.WindowsIndex;
 
@@ -99,6 +102,7 @@ namespace Flow.Launcher.Plugin.Explorer
         {
             IndexSearchEngineOption.Everything => EverythingManagerInstance,
             IndexSearchEngineOption.WindowsIndex => WindowsIndexSearchManager,
+            IndexSearchEngineOption.Arke => ArkeSearchManager,
             _ => throw new ArgumentOutOfRangeException(nameof(IndexSearchEngine))
         };
 
@@ -137,6 +141,8 @@ namespace Flow.Launcher.Plugin.Explorer
             WindowsIndex,
             [Description("plugin_explorer_engine_everything")]
             Everything,
+            [Description("plugin_explorer_engine_arke")]
+            Arke,
         }
 
         public enum ContentIndexSearchEngineOption
