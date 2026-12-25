@@ -210,9 +210,14 @@ namespace Flow.Launcher.Test
             try
             {
                 var requested = new List<ThumbnailOptions>();
-                ImageLoader.ShellThumbnailLoader = (_, option, _) =>
+                ImageLoader.ShellThumbnailLoader = (path, option, _) =>
                 {
-                    requested.Add(option);
+                    // The cache preload from InitializeAsync may still be calling this for other paths.
+                    if (path == tempPath)
+                    {
+                        requested.Add(option);
+                    }
+
                     return new WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgra32, null);
                 };
 
