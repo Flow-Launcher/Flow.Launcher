@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Controls;
 using Flow.Launcher.Plugin.Calculator.Storage;
@@ -75,49 +76,9 @@ namespace Flow.Launcher.Plugin.Calculator
                 // Keep the user's original input so the history shows what they typed
                 // rather than the normalized expression used for evaluation.
                 var originalQuery = query.Search;
-                bool isFunctionPresent = FunctionRegex.IsMatch(search);
-                // Mages is case sensitive, so we need to convert all function names to lower case.
-                search = FunctionRegex.Replace(search, m => m.Value.ToLowerInvariant());
-
                 var decimalSep = GetDecimalSeparator();
                 var groupSep = GetGroupSeparator(decimalSep);
-                var expression = NumberRegex.Replace(search, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
-
-                // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
-                // https://github.com/FlorianRappl/Mages/issues/132
-                // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
-                // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = PowRegex.Replace(previous, PowMatchEvaluator);
-                    } while (previous != expression);
-                }
-                // WORKAROUND END
-
-                // WORKAROUND START: The 'log' & 'ln' function in Mages v3.0.0 are broken.
-                // https://github.com/FlorianRappl/Mages/issues/137
-                // We bypass it by rewriting any log & ln expression to the equivalent (log10 & log) expression
-                // before the engine sees it. This loop handles nested calls.
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = LogRegex.Replace(previous, LogMatchEvaluator);
-                    } while (previous != expression);
-                }
-                {
-                    string previous;
-                    do
-                    {
-                        previous = expression;
-                        expression = LnRegex.Replace(previous, LnMatchEvaluator);
-                    } while (previous != expression);
-                }
-                // WORKAROUND END
+                var expression = PreprocessExpression(search, decimalSep, groupSep);
 
                 var result = MagesEngine.Interpret(expression);
 
@@ -317,6 +278,421 @@ namespace Flow.Launcher.Plugin.Calculator
                 Context.API.ChangeQuery(fullQuery, true);
                 return false;
             };
+        }
+
+        private static string PreprocessExpression(string search, string decimalSep, string groupSep)
+        {
+            var stringLiterals = new List<string>();
+            var placeholder = GetStringLiteralPlaceholder(search, groupSep);
+            var maskedSearch = MaskStringLiterals(search, stringLiterals, placeholder);
+            var expression = TransformMaskedExpression(maskedSearch, decimalSep, groupSep);
+
+            return RestoreStringLiterals(expression, stringLiterals, placeholder);
+        }
+
+        private static string TransformMaskedExpression(string maskedSearch, string decimalSep, string groupSep)
+        {
+            bool isFunctionPresent = FunctionRegex.IsMatch(maskedSearch);
+            // Mages is case sensitive, so we need to convert all function names to lower case.
+            maskedSearch = FunctionRegex.Replace(maskedSearch, m => m.Value.ToLowerInvariant());
+
+            var expression = NumberRegex.Replace(maskedSearch, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
+
+            // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
+            // https://github.com/FlorianRappl/Mages/issues/132
+            // We bypass it by rewriting any pow(x,y) expression to the equivalent (x^y) expression
+            // before the engine sees it. This loop handles nested calls.
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = PowRegex.Replace(previous, PowMatchEvaluator);
+                } while (previous != expression);
+            }
+            // WORKAROUND END
+
+            // WORKAROUND START: The 'log' & 'ln' function in Mages v3.0.0 are broken.
+            // https://github.com/FlorianRappl/Mages/issues/137
+            // We bypass it by rewriting any log & ln expression to the equivalent (log10 & log) expression
+            // before the engine sees it. This loop handles nested calls.
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = LogRegex.Replace(previous, LogMatchEvaluator);
+                } while (previous != expression);
+            }
+            {
+                string previous;
+                do
+                {
+                    previous = expression;
+                    expression = LnRegex.Replace(previous, LnMatchEvaluator);
+                } while (previous != expression);
+            }
+            // WORKAROUND END
+
+            return expression;
+        }
+
+        private const char StringLiteralPlaceholderStart = '\uE000';
+        private const char StringLiteralPlaceholderAlphabetStart = '\uE003';
+        private const char StringLiteralPlaceholderEnd = '\uE002';
+        private const int StringLiteralPlaceholderAlphabetSize = 4096;
+        private const long StringLiteralPlaceholderVariantCount =
+            (long)StringLiteralPlaceholderAlphabetSize
+            * StringLiteralPlaceholderAlphabetSize
+            * StringLiteralPlaceholderAlphabetSize;
+
+        // Fixed-size, borderless markers keep masking linear even when the input contains
+        // many marker-like characters. Conservatively remove group separators before the
+        // single scan because normalization can delete them and join separated input text;
+        // the function rewrites always retain non-empty argument text, so they cannot join
+        // separated fragments into a marker.
+        private static string GetStringLiteralPlaceholder(string expression, string groupSep)
+        {
+            var collisionInput = string.IsNullOrEmpty(groupSep)
+                ? expression
+                : expression.Replace(groupSep, string.Empty);
+            var usedVariants = new HashSet<long>();
+            const int markerLength = 5;
+
+            for (var index = 0; index + markerLength <= collisionInput.Length; index++)
+            {
+                if (collisionInput[index] != StringLiteralPlaceholderStart
+                    || collisionInput[index + markerLength - 1] != StringLiteralPlaceholderEnd)
+                {
+                    continue;
+                }
+
+                long variant = 0;
+                var isMarker = true;
+                for (var characterIndex = 1; characterIndex < markerLength - 1; characterIndex++)
+                {
+                    var digit = collisionInput[index + characterIndex] - StringLiteralPlaceholderAlphabetStart;
+                    if ((uint)digit >= StringLiteralPlaceholderAlphabetSize)
+                    {
+                        isMarker = false;
+                        break;
+                    }
+
+                    variant = (variant << 12) | (uint)digit;
+                }
+
+                if (isMarker)
+                {
+                    usedVariants.Add(variant);
+                }
+            }
+
+            for (long variant = 0; variant < StringLiteralPlaceholderVariantCount; variant++)
+            {
+                if (!usedVariants.Contains(variant))
+                {
+                    return CreateStringLiteralPlaceholder(variant);
+                }
+            }
+
+            throw new InvalidOperationException("Could not find a collision-free string literal placeholder.");
+        }
+
+        private static string CreateStringLiteralPlaceholder(long variant)
+        {
+            var characters = new[]
+            {
+                StringLiteralPlaceholderStart,
+                '\0',
+                '\0',
+                '\0',
+                StringLiteralPlaceholderEnd,
+            };
+
+            for (var index = 3; index >= 1; index--)
+            {
+                characters[index] = (char)(StringLiteralPlaceholderAlphabetStart + variant % StringLiteralPlaceholderAlphabetSize);
+                variant /= StringLiteralPlaceholderAlphabetSize;
+            }
+
+            return new string(characters);
+        }
+
+        private static string MaskStringLiterals(string expression, List<string> stringLiterals, string placeholder)
+        {
+            var builder = new StringBuilder(expression.Length);
+            MaskCodeSegment(expression, stringLiterals, builder, 0, false, placeholder);
+            return builder.ToString();
+        }
+
+        private static (int Index, bool Closed) MaskCodeSegment(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            bool stopAtClosingBrace,
+            string placeholder)
+        {
+            var braceDepth = stopAtClosingBrace ? 1 : 0;
+
+            while (index < expression.Length)
+            {
+                if (IsCommentStart(expression, index))
+                {
+                    index = MaskComment(expression, stringLiterals, builder, index, placeholder);
+                    continue;
+                }
+
+                if (IsStringStart(expression, index, '"'))
+                {
+                    index = MaskDoubleQuotedString(expression, stringLiterals, builder, index, placeholder);
+                    continue;
+                }
+
+                if (IsStringStart(expression, index, '`'))
+                {
+                    index = MaskInterpolatedString(expression, stringLiterals, builder, index, placeholder);
+                    continue;
+                }
+
+                if (stopAtClosingBrace && expression[index] == '{')
+                {
+                    braceDepth++;
+                }
+                else if (stopAtClosingBrace && expression[index] == '}')
+                {
+                    braceDepth--;
+                    if (braceDepth == 0)
+                    {
+                        return (index, true);
+                    }
+                }
+
+                builder.Append(expression[index]);
+                index++;
+            }
+
+            return (index, false);
+        }
+
+        private static bool IsCommentStart(string expression, int index)
+        {
+            return expression[index] == '#'
+                || expression[index] == '/'
+                    && index + 1 < expression.Length
+                    && (expression[index + 1] == '/' || expression[index + 1] == '*');
+        }
+
+        private static int MaskComment(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            string placeholder)
+        {
+            var start = index;
+
+            if (expression[index] == '#' || expression[index + 1] == '/')
+            {
+                index += expression[index] == '#' ? 1 : 2;
+                while (index < expression.Length && expression[index] != '\r' && expression[index] != '\n')
+                {
+                    index++;
+                }
+            }
+            else
+            {
+                index += 2;
+                while (index < expression.Length)
+                {
+                    if (expression[index] == '*'
+                        && index + 1 < expression.Length
+                        && expression[index + 1] == '/')
+                    {
+                        index += 2;
+                        break;
+                    }
+
+                    index++;
+                }
+            }
+
+            stringLiterals.Add(expression[start..index]);
+            builder.Append(placeholder);
+            return index;
+        }
+
+        private static bool IsStringStart(string expression, int index, char quote)
+        {
+            return expression[index] == quote
+                || expression[index] == '@' && index + 1 < expression.Length && expression[index + 1] == quote;
+        }
+
+        private static int MaskDoubleQuotedString(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            string placeholder)
+        {
+            var start = index;
+            var verbatim = expression[index] == '@';
+            index += verbatim ? 2 : 1;
+
+            while (index < expression.Length)
+            {
+                if (!verbatim && expression[index] == '\\')
+                {
+                    index = Math.Min(index + 2, expression.Length);
+                    continue;
+                }
+
+                if (expression[index] == '"')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '"')
+                    {
+                        index += 2;
+                        continue;
+                    }
+
+                    index++;
+                    break;
+                }
+
+                index++;
+            }
+
+            stringLiterals.Add(expression[start..index]);
+            builder.Append(placeholder);
+            return index;
+        }
+
+        // Interpolated strings contain executable expressions inside braces,
+        // so only their static text segments can be masked.
+        private static int MaskInterpolatedString(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int index,
+            string placeholder)
+        {
+            var verbatim = expression[index] == '@';
+            builder.Append(expression[index]);
+            index++;
+
+            if (verbatim)
+            {
+                builder.Append(expression[index]);
+                index++;
+            }
+
+            var staticStart = index;
+
+            while (index < expression.Length)
+            {
+                if (!verbatim && expression[index] == '\\')
+                {
+                    index = Math.Min(index + 2, expression.Length);
+                    continue;
+                }
+
+                if (expression[index] == '`')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '`')
+                    {
+                        index += 2;
+                        continue;
+                    }
+
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
+                    builder.Append(expression[index]);
+                    index++;
+                    return index;
+                }
+
+                if (expression[index] == '{')
+                {
+                    if (verbatim && index + 1 < expression.Length && expression[index + 1] == '{')
+                    {
+                        index += 2;
+                        continue;
+                    }
+
+                    MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
+                    builder.Append(expression[index]);
+                    index++;
+
+                    var (expressionEnd, closed) = MaskCodeSegment(expression, stringLiterals, builder, index, true, placeholder);
+                    index = expressionEnd;
+                    if (closed)
+                    {
+                        builder.Append(expression[index]);
+                        index++;
+                    }
+
+                    staticStart = index;
+                    continue;
+                }
+
+                if (verbatim && expression[index] == '}' && index + 1 < expression.Length && expression[index + 1] == '}')
+                {
+                    index += 2;
+                    continue;
+                }
+
+                index++;
+            }
+
+            MaskInterpolatedStaticText(expression, stringLiterals, builder, staticStart, index, placeholder);
+            return index;
+        }
+
+        private static void MaskInterpolatedStaticText(
+            string expression,
+            List<string> stringLiterals,
+            StringBuilder builder,
+            int start,
+            int end,
+            string placeholder)
+        {
+            if (start == end)
+            {
+                return;
+            }
+
+            stringLiterals.Add(expression[start..end]);
+            builder.Append(placeholder);
+        }
+
+        private static string RestoreStringLiterals(string expression, List<string> stringLiterals, string placeholder)
+        {
+            if (stringLiterals.Count == 0)
+            {
+                return expression;
+            }
+
+            var builder = new StringBuilder(expression.Length);
+            var literalIndex = 0;
+            var index = 0;
+
+            while (index < expression.Length)
+            {
+                if (literalIndex < stringLiterals.Count
+                    && index + placeholder.Length <= expression.Length
+                    && string.CompareOrdinal(expression, index, placeholder, 0, placeholder.Length) == 0)
+                {
+                    builder.Append(stringLiterals[literalIndex]);
+                    literalIndex++;
+                    index += placeholder.Length;
+                }
+                else
+                {
+                    builder.Append(expression[index]);
+                    index++;
+                }
+            }
+
+            return builder.ToString();
         }
 
         private static string PowMatchEvaluator(Match m)
