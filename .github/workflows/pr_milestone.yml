@@ -1,22 +1,83 @@
 name: Set Milestone
 
-# Assigns the earliest created milestone that matches the below glob pattern.
+# Assigns the earliest created milestone that matches the below version pattern.
+# Runs after Pull Request (collect) with a write token. No pull request code is
+# checked out or run; the artifact is only used after validating it against the
+# workflow run and the pull request's current head.
 
 on:
-  pull_request_target:
-    types: [opened]
+  workflow_run:
+    workflows: ["Pull Request (collect)"]
+    types: [completed]
 
-permissions:
-  pull-requests: write
+permissions: {}
 
 jobs:
   automation:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
     steps:
-      - name: set-milestone
-        uses: andrefcdias/add-to-milestone@v1.3.0
+      - name: Checkout validation action
+        uses: actions/checkout@v7
         with:
-          repo-token: "${{ secrets.GITHUB_TOKEN }}"
-          milestone: "+([0-9]).+([0-9]).+([0-9])"
-          use-expression: true
+          persist-credentials: false
+          sparse-checkout: .github/actions/validate-workflow-run-pr
+
+      - name: Download PR number
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: ${{ runner.temp }}/pr-number
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate PR number
+        id: pr
+        uses: ./.github/actions/validate-workflow-run-pr
+        with:
+          artifact-path: ${{ runner.temp }}/pr-number/pr-number.txt
+          repository: ${{ github.repository }}
+          run-head-sha: ${{ github.event.workflow_run.head_sha }}
+          run-head-repo: ${{ github.event.workflow_run.head_repository.full_name }}
+          run-head-branch: ${{ github.event.workflow_run.head_branch }}
+          run-pull-requests: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set milestone
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          CURRENT_MILESTONE: ${{ steps.pr.outputs.current_milestone }}
+        run: |
+          if [ -n "$CURRENT_MILESTONE" ]; then
+            echo "PR #$PR_NUMBER already has milestone #$CURRENT_MILESTONE, skipping"
+            exit 0
+          fi
+
+          set -o pipefail
+          TODAY=$(date -u +%F)
+          export TODAY
+          MILESTONE=$(gh api --paginate --slurp "repos/$REPO/milestones?per_page=100" | jq -r '
+            def active: .due_on == null or (.due_on[0:10] >= env.TODAY);
+            add
+            | map(select(.title | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))
+            | map(select(active))
+            | sort_by(.created_at)
+            | .[0]
+            | if . == null then empty else [.number, .title] | @tsv end
+          ')
+          if [ -z "$MILESTONE" ]; then
+            echo "::notice::No active version milestone found for PR #$PR_NUMBER"
+            exit 0
+          fi
+
+          MILESTONE_NUMBER=${MILESTONE%%$'\t'*}
+          MILESTONE_TITLE=${MILESTONE#*$'\t'}
+          gh api --method PATCH "repos/$REPO/issues/$PR_NUMBER" -F milestone="$MILESTONE_NUMBER" --silent
+          echo "Set milestone $MILESTONE_TITLE on PR #$PR_NUMBER"
