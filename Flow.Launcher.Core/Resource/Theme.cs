@@ -790,7 +790,7 @@ namespace Flow.Launcher.Core.Resource
                 else if (backgroundValue is DynamicResourceExtension dynamicResource)
                 {
                     // When DynamicResource Extension it is, Key is resource's name.
-                    var resourceKey = backgroundSetter.Value.ToString();
+                    var resourceKey = dynamicResource.ResourceKey;
 
                     // find key in resource and return color.
                     if (Resources.Contains(resourceKey))
