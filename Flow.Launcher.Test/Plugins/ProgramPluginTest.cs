@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Flow.Launcher.Infrastructure.UserSettings;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.Plugin.SharedModels;
 using Moq;
@@ -32,6 +34,57 @@ namespace Flow.Launcher.Test.Plugins
             SetStaticField("_win32sLock", new SemaphoreSlim(1, 1));
             SetStaticField("_uwpsLock", new SemaphoreSlim(1, 1));
             SetStaticProperty("Context", null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task ProgramCachesAreMachineSpecificOnlyInPortableModeAsync(bool portable)
+        {
+            var root = Directory.CreateTempSubdirectory();
+            try
+            {
+                var dataDirectory = Path.Combine(root.FullName, portable ? DataLocation.PortableFolderName : "FlowLauncher");
+                var cacheDirectory = Directory.CreateDirectory(Path.Combine(dataDirectory, "Cache")).FullName;
+                var pluginDirectory = Path.Combine(cacheDirectory, "Plugins", "Flow.Launcher.Plugin.Program");
+                var metadata = new PluginMetadata { PluginCacheDirectoryPath = pluginDirectory };
+                var api = new Mock<IPublicAPI>();
+                api.Setup(x => x.GetDataDirectory()).Returns(dataDirectory);
+                api.Setup(x => x.LoadSettingJsonStorage<ProgramSettings>()).Returns(new ProgramSettings
+                {
+                    EnableStartMenuSource = false,
+                    EnableRegistrySource = false,
+                    EnableUWP = false
+                });
+                api.Setup(x => x.LoadCacheBinaryStorageAsync(It.IsAny<string>(), pluginDirectory, It.IsAny<List<ProgramWin32>>()))
+                    .ReturnsAsync(new List<ProgramWin32>());
+                api.Setup(x => x.LoadCacheBinaryStorageAsync(It.IsAny<string>(), pluginDirectory, It.IsAny<List<UwpApp>>()))
+                    .ReturnsAsync(new List<UwpApp>());
+                api.Setup(x => x.StopwatchLogInfoAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Func<Task>>(), It.IsAny<string>()))
+                    .Returns(async (string _, string _, Func<Task> preload, string _) =>
+                    {
+                        await preload();
+                        // Stop before InitAsync starts background indexing and system watchers.
+                        throw new OperationCanceledException();
+                    });
+
+                var legacyFile = Path.Combine(cacheDirectory, "Win32.cache");
+                File.WriteAllText(legacyFile, "legacy");
+                Assert.ThrowsAsync<OperationCanceledException>(() => new ProgramMain().InitAsync(new PluginInitContext(metadata, api.Object)));
+                await ProgramMain.IndexWin32ProgramsAsync(resetCache: false);
+                await ProgramMain.IndexUwpProgramsAsync(resetCache: false);
+
+                var suffix = portable ? $"_{Environment.MachineName}" : string.Empty;
+                api.Verify(x => x.LoadCacheBinaryStorageAsync("Win32" + suffix, pluginDirectory, It.IsAny<List<ProgramWin32>>()), Times.Once);
+                api.Verify(x => x.LoadCacheBinaryStorageAsync("UWP" + suffix, pluginDirectory, It.IsAny<List<UwpApp>>()), Times.Once);
+                api.Verify(x => x.SaveCacheBinaryStorageAsync<List<ProgramWin32>>("Win32" + suffix, pluginDirectory), Times.Once);
+                api.Verify(x => x.SaveCacheBinaryStorageAsync<List<UwpApp>>("UWP" + suffix, pluginDirectory), Times.Once);
+                Assert.That(File.Exists(legacyFile), Is.EqualTo(portable));
+                Assert.That(File.Exists(Path.Combine(pluginDirectory, "Win32.cache")), Is.EqualTo(!portable));
+            }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
         }
 
         [Test]
