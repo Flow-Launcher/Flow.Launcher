@@ -400,7 +400,7 @@ namespace Flow.Launcher.Core.Resource
             // Update plugin metadata name & description
             foreach (var p in PluginManager.GetTranslationPlugins())
             {
-                if (p.Plugin is not IPluginI18n pluginI18N) return;
+                if (p.Plugin is not IPluginI18n pluginI18N) continue;
                 try
                 {
                     p.Metadata.Name = pluginI18N.GetTranslatedPluginTitle();
