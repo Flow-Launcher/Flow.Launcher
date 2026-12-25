@@ -32,14 +32,27 @@ internal static class HotKeyMapper
 
     internal static void OnToggleHotkey(object sender, HotkeyEventArgs args)
     {
-        if (!_mainViewModel.ShouldIgnoreHotkeys())
-            _mainViewModel.ToggleFlowLauncher();
+        ToggleFlowLauncherIfReady(_mainViewModel);
     }
 
     internal static void OnToggleHotkeyWithChefKeys()
     {
-        if (!_mainViewModel.ShouldIgnoreHotkeys())
-            _mainViewModel.ToggleFlowLauncher();
+        ToggleFlowLauncherIfReady(_mainViewModel);
+    }
+
+    // The toggle hotkey can be registered (for example from the settings window or welcome page)
+    // while startup failed before Initialize() ran, so the view model may still be null.
+    // Ignore the key press instead of crashing the app from the window message loop.
+    internal static void ToggleFlowLauncherIfReady(MainViewModel mainViewModel)
+    {
+        if (mainViewModel == null)
+        {
+            App.API?.LogWarn(ClassName, "Toggle hotkey pressed before Flow Launcher finished starting up, ignoring it.");
+            return;
+        }
+
+        if (!mainViewModel.ShouldIgnoreHotkeys())
+            mainViewModel.ToggleFlowLauncher();
     }
 
     private static void SetHotkey(string hotkeyStr, EventHandler<HotkeyEventArgs> action)
@@ -137,16 +150,25 @@ internal static class HotKeyMapper
 
     internal static void SetCustomQueryHotkey(CustomPluginHotkey hotkey)
     {
-        SetHotkey(hotkey.Hotkey, (s, e) =>
-        {
-            if (_mainViewModel.ShouldIgnoreHotkeys())
-                return;
+        SetHotkey(hotkey.Hotkey, (s, e) => OnCustomQueryHotkey(hotkey));
+    }
 
-            App.API.ShowMainWindow();
-            // Make sure to go back to the query results page first since it can cause issues if current page is context menu
-            App.API.BackToQueryResults();
-            App.API.ChangeQuery(hotkey.ActionKeyword, true);
-        });
+    internal static void OnCustomQueryHotkey(CustomPluginHotkey hotkey)
+    {
+        // The settings window can register this hotkey before Initialize() ran, see ToggleFlowLauncherIfReady
+        if (_mainViewModel == null)
+        {
+            App.API?.LogWarn(ClassName, "Custom query hotkey pressed before Flow Launcher finished starting up, ignoring it.");
+            return;
+        }
+
+        if (_mainViewModel.ShouldIgnoreHotkeys())
+            return;
+
+        App.API.ShowMainWindow();
+        // Make sure to go back to the query results page first since it can cause issues if current page is context menu
+        App.API.BackToQueryResults();
+        App.API.ChangeQuery(hotkey.ActionKeyword, true);
     }
 
     internal static bool CheckAvailability(HotkeyModel currentHotkey)
