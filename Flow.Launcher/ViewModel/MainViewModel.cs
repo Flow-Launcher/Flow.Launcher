@@ -240,7 +240,7 @@ namespace Flow.Launcher.ViewModel
                             {
                                 item.ShouldClearExistingResults = shouldClearExistingResults || existingItem.ShouldClearExistingResults;
                                 // Do not lose the first selection of a query when a later update wants to keep the selection
-                                item.ReSelectFirstResult |= existingItem.ReSelectFirstResult && !existingItem.Token.IsCancellationRequested;
+                                item.KeepReSelectRequests(existingItem);
                             }
                             else
                             {
@@ -2534,7 +2534,7 @@ namespace Flow.Launcher.ViewModel
 
             // Results of a query and updates from plugins can be in the same batch,
             // so only keep the selection if all of them want to keep it. A canceled query has no say
-            var reSelect = resultsForUpdates.Any(r => r.ReSelectFirstResult && !r.Token.IsCancellationRequested);
+            var reSelect = resultsForUpdates.Any(r => r.ShouldReSelectFirstResult);
 
             Results.AddResults(resultsForUpdates, token, reSelect);
         }

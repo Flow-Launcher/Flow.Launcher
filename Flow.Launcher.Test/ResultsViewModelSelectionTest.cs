@@ -144,6 +144,23 @@ public class ResultsViewModelSelectionTest
         AssertSelected(viewModel, listBox, 0, "a 11%");
     }
 
+    [Test]
+    public void ReplacedUpdateKeepsItsRequestUntilItsOwnTokenIsCanceled()
+    {
+        using var query = new CancellationTokenSource();
+        using var plugin = new CancellationTokenSource();
+        var queryResults = new ResultsForUpdate([], LivePlugin, null, query.Token);
+        var firstUpdate = new ResultsForUpdate([], LivePlugin, null, plugin.Token, false);
+        var secondUpdate = new ResultsForUpdate([], LivePlugin, null, plugin.Token, false);
+
+        firstUpdate.KeepReSelectRequests(queryResults);
+        secondUpdate.KeepReSelectRequests(firstUpdate);
+        Assert.That(secondUpdate.ShouldReSelectFirstResult, Is.True);
+
+        query.Cancel();
+        Assert.That(secondUpdate.ShouldReSelectFirstResult, Is.False);
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void PluginUpdatePassesOnReSelectFirstResult(bool reSelect)
