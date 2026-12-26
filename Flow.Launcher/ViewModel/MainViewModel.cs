@@ -598,7 +598,7 @@ namespace Flow.Launcher.ViewModel
             else
             {
 
-                if (Settings.ConfirmBeforeOpeningResult &&
+                if (!ContextMenuSelected() && Settings.ConfirmBeforeOpeningResult &&
                     App.API.ShowMsgBox(
                         Localize.confirmBeforeOpeningResultMessage(result.Title),
                         Localize.MessageBoxTitle(),
