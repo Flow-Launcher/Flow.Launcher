@@ -148,12 +148,13 @@ public class ResultsViewModelSelectionTest
     [Test]
     public void UpdateIsDroppedWhenDispatcherShutsDownBeforeHandlingIt()
     {
+        ResultsViewModel viewModel = null;
         Task update = null;
         var posted = false;
         // The other tests still need the dispatcher of the test thread
         var uiThread = new Thread(() =>
         {
-            var (viewModel, _) = CreateBoundViewModel();
+            (viewModel, _) = CreateBoundViewModel();
             using var updatePosted = new ManualResetEventSlim();
             Dispatcher.CurrentDispatcher.Hooks.OperationPosted += (_, _) => updatePosted.Set();
             update = Task.Run(() => AddResults(viewModel, false, LivePlugin, [Plain("a", 10)]));
@@ -166,6 +167,7 @@ public class ResultsViewModelSelectionTest
 
         Assert.That(posted, Is.True);
         Assert.That(() => update.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult(), Throws.Nothing);
+        Assert.That(viewModel.Results, Is.Empty);
     }
 
     [Test]
