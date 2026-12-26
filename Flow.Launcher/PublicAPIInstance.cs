@@ -55,6 +55,10 @@ namespace Flow.Launcher
 
         private readonly object _saveSettingsLock = new();
 
+        // A plugin that never finishes its cleanup must not be able to block a restart
+        private static readonly TimeSpan RestartPluginDisposeTimeout = TimeSpan.FromSeconds(5);
+        private int _isRestarting;
+
         #region Constructor
 
         public PublicAPIInstance(Settings settings, MainViewModel mainVM)
@@ -74,8 +78,13 @@ namespace Flow.Launcher
             _mainVM.ChangeQueryText(query, requery);
         }
 
-        public void RestartApp()
+#pragma warning disable VSTHRD100 // Avoid async void methods
+
+        public async void RestartApp()
         {
+            // The app keeps running while plugins are disposed, so ignore further restart requests
+            if (Interlocked.Exchange(ref _isRestarting, 1) == 1) return;
+
             _mainVM.Hide();
 
             // We must manually save
@@ -83,10 +92,30 @@ namespace Flow.Launcher
             // which will cause ungraceful exit
             SaveAppAllSettings();
 
+            // MainWindow.OnClosing, which disposes the plugins on a normal exit, does not run either
+            await DisposePluginsForRestartAsync();
+
             // Restart requires Squirrel's Update.exe to be present in the parent folder, 
             // it is only published from the project's release pipeline. When debugging without it,
             // the project may not restart or just terminates. This is expected.
             UpdateManager.RestartApp(Constant.ApplicationFileName);
+        }
+
+#pragma warning restore VSTHRD100 // Avoid async void methods
+
+        private static async Task DisposePluginsForRestartAsync()
+        {
+            try
+            {
+                // Plugins can request a restart from a background thread, but dispose on the UI thread like a normal exit
+                await Application.Current.Dispatcher
+                    .InvokeAsync(() => PluginManager.DisposePluginsAsync().AsTask()).Task.Unwrap()
+                    .WaitAsync(RestartPluginDisposeTimeout);
+            }
+            catch (TimeoutException)
+            {
+                Log.Warn(ClassName, "Plugins were not disposed in time, restarting anyway");
+            }
         }
 
         public void ShowMainWindow() => _mainVM.Show();
