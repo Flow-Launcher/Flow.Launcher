@@ -258,9 +258,13 @@ namespace Flow.Launcher.ViewModel
             if (previousItem?.Result != null)
             {
                 // Results of other plugins are kept as they are, but updated ones are new objects
+                var previous = previousItem.Result;
                 var index = Results.IndexOf(previousItem);
+                // Another result without a key can have the old title, so look for the same key first
+                if (index < 0 && !string.IsNullOrEmpty(previous.RecordKey))
+                    index = Results.FindIndex(r => r.Result?.RecordKey == previous.RecordKey && r.Result.PluginID == previous.PluginID);
                 if (index < 0)
-                    index = Results.FindIndex(r => r.Result != null && MainViewModel.ResultEqual(r.Result, previousItem.Result));
+                    index = Results.FindIndex(r => r.Result != null && MainViewModel.ResultEqual(r.Result, previous));
                 if (index >= 0)
                     return index;
             }

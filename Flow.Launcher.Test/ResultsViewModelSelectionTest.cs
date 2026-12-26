@@ -62,6 +62,19 @@ public class ResultsViewModelSelectionTest
     }
 
     [Test]
+    public void SelectionPrefersSameRecordKeyOverSameTitle()
+    {
+        var (viewModel, listBox) = CreateBoundViewModel();
+        Update(viewModel, true, LivePlugin, Live("a", 30, "10%"), Live("b", 20, "10%"));
+        Select(viewModel, listBox, 1);
+
+        // A result without a key has the old title of "b" and comes first
+        Update(viewModel, false, LivePlugin, Plain("b 10%", 30), Live("b", 20, "11%"));
+
+        AssertSelected(viewModel, listBox, 1, "b 11%");
+    }
+
+    [Test]
     public void SelectionStaysAtSamePositionWhenUpdatedResultCannotBeRecognized()
     {
         var (viewModel, listBox) = CreateBoundViewModel();
