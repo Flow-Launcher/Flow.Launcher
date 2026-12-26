@@ -93,7 +93,8 @@ namespace Flow.Launcher
             SaveAppAllSettings();
 
             // MainWindow.OnClosing, which disposes the plugins on a normal exit, does not run either
-            await DisposePluginsForRestartAsync();
+            // Do not resume on the UI thread, a plugin may be blocking it
+            await DisposePluginsForRestartAsync().ConfigureAwait(false);
 
             // Restart requires Squirrel's Update.exe to be present in the parent folder, 
             // it is only published from the project's release pipeline. When debugging without it,
@@ -110,7 +111,8 @@ namespace Flow.Launcher
                 // Plugins can request a restart from a background thread, but dispose on the UI thread like a normal exit
                 await Application.Current.Dispatcher
                     .InvokeAsync(() => PluginManager.DisposePluginsAsync().AsTask()).Task.Unwrap()
-                    .WaitAsync(RestartPluginDisposeTimeout);
+                    .WaitAsync(RestartPluginDisposeTimeout)
+                    .ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
