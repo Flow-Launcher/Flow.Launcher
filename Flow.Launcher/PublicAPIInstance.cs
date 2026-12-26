@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,7 +58,7 @@ namespace Flow.Launcher
 
         // A plugin that never finishes its cleanup must not be able to block a restart
         private static readonly TimeSpan RestartPluginDisposeTimeout = TimeSpan.FromSeconds(5);
-        private int _isRestarting;
+        private static int _isClosing;
 
         #region Constructor
 
@@ -78,28 +79,43 @@ namespace Flow.Launcher
             _mainVM.ChangeQueryText(query, requery);
         }
 
+        /// <summary>
+        /// The app keeps running while plugins are disposed, so only the first restart or exit request may proceed
+        /// </summary>
+        internal static bool TryBeginClosing() => Interlocked.Exchange(ref _isClosing, 1) == 0;
+
 #pragma warning disable VSTHRD100 // Avoid async void methods
 
         public async void RestartApp()
         {
-            // The app keeps running while plugins are disposed, so ignore further restart requests
-            if (Interlocked.Exchange(ref _isRestarting, 1) == 1) return;
+            if (!TryBeginClosing()) return;
 
-            _mainVM.Hide();
+            try
+            {
+                _mainVM.Hide();
 
-            // We must manually save
-            // UpdateManager.RestartApp() will call Environment.Exit(0)
-            // which will cause ungraceful exit
-            SaveAppAllSettings();
+                // We must manually save
+                // UpdateManager.RestartApp() will call Environment.Exit(0)
+                // which will cause ungraceful exit
+                SaveAppAllSettings();
 
-            // MainWindow.OnClosing, which disposes the plugins on a normal exit, does not run either
-            // Do not resume on the UI thread, a plugin may be blocking it
-            await DisposePluginsForRestartAsync().ConfigureAwait(false);
+                // MainWindow.OnClosing, which disposes the plugins on a normal exit, does not run either
+                // Do not resume on the UI thread, a plugin may be blocking it
+                await DisposePluginsForRestartAsync().ConfigureAwait(false);
 
-            // Restart requires Squirrel's Update.exe to be present in the parent folder, 
-            // it is only published from the project's release pipeline. When debugging without it,
-            // the project may not restart or just terminates. This is expected.
-            UpdateManager.RestartApp(Constant.ApplicationFileName);
+                // Restart requires Squirrel's Update.exe to be present in the parent folder, 
+                // it is only published from the project's release pipeline. When debugging without it,
+                // the project may not restart or just terminates. This is expected.
+                UpdateManager.RestartApp(Constant.ApplicationFileName);
+            }
+            catch (Exception e)
+            {
+                // The app is still running, so allow another restart or an exit
+                Interlocked.Exchange(ref _isClosing, 0);
+
+                // Thrown on a background thread, the exception would crash the app
+                _ = Application.Current.Dispatcher.BeginInvoke(() => ExceptionDispatchInfo.Throw(e));
+            }
         }
 
 #pragma warning restore VSTHRD100 // Avoid async void methods
@@ -110,7 +126,7 @@ namespace Flow.Launcher
             {
                 // Plugins can request a restart from a background thread, but dispose on the UI thread like a normal exit
                 await Application.Current.Dispatcher
-                    .InvokeAsync(() => PluginManager.DisposePluginsAsync().AsTask()).Task.Unwrap()
+                    .InvokeAsync(() => PluginManager.DisposePluginsAsync()).Task.Unwrap()
                     .WaitAsync(RestartPluginDisposeTimeout)
                     .ConfigureAwait(false);
             }

@@ -72,7 +72,14 @@ namespace Flow.Launcher.Core.Plugin
             PublicApi.Instance.SavePluginCaches();
         }
 
-        public static async ValueTask DisposePluginsAsync()
+        private static Task _disposePluginsTask;
+
+        /// <summary>
+        /// Dispose all plugins once. Must be called on the UI thread
+        /// </summary>
+        public static Task DisposePluginsAsync() => _disposePluginsTask ??= DisposeAllPluginsAsync();
+
+        private static async Task DisposeAllPluginsAsync()
         {
             // Still call dispose for all plugins even if initialization failed, so that we can clean up resources
             foreach (var pluginPair in GetAllInitializedPlugins(includeFailed: true))
