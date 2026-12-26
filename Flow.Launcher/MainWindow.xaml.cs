@@ -398,13 +398,6 @@ namespace Flow.Launcher
         {
             if (!CanClose)
             {
-                if (!PublicAPIInstance.TryBeginClosing())
-                {
-                    // A restart is in progress and ends the app itself
-                    e.Cancel = true;
-                    return;
-                }
-
                 CanClose = true;
                 _notifyIcon.Visible = false;
                 App.API.SaveAppAllSettings();
