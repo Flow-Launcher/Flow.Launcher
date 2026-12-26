@@ -39,6 +39,7 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
             InitialUsingEverything15 = settings.EnableEverything15Support;
             InitialEverything15InstanceName = settings.Everything15InstanceName;
             InitializeEngineSelection();
+            InitializeRecycleBinFallback();
             InitializeActionKeywordModels();
         }
 
@@ -101,6 +102,53 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
             _selectedIndexSearchEngine = IndexSearchEngines.First(x => x.Value == Settings.IndexSearchEngine);
             _selectedContentSearchEngine = ContentIndexSearchEngines.First(x => x.Value == Settings.ContentSearchEngine);
             _selectedPathEnumerationEngine = PathEnumerationEngines.First(x => x.Value == Settings.PathEnumerationEngine);
+        }
+
+        #endregion
+
+        #region Recycle Bin
+
+        private EnumBindingModel<Settings.RecycleBinFallbackOption> _selectedRecycleBinFallback;
+
+        public bool DeleteToRecycleBin
+        {
+            get => Settings.DeleteToRecycleBin;
+            set
+            {
+                if (Settings.DeleteToRecycleBin == value)
+                    return;
+
+                Settings.DeleteToRecycleBin = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(RecycleBinFallbackVisibility));
+            }
+        }
+
+        public Visibility RecycleBinFallbackVisibility =>
+            DeleteToRecycleBin ? Visibility.Visible : Visibility.Collapsed;
+
+        public IReadOnlyList<EnumBindingModel<Settings.RecycleBinFallbackOption>> RecycleBinFallbackOptions { get; set; }
+
+        public EnumBindingModel<Settings.RecycleBinFallbackOption> SelectedRecycleBinFallback
+        {
+            get => _selectedRecycleBinFallback;
+            set
+            {
+                if (value is null || Settings.RecycleBinFallback == value.Value)
+                    return;
+
+                _selectedRecycleBinFallback = value;
+                Settings.RecycleBinFallback = value.Value;
+                OnPropertyChanged();
+            }
+        }
+
+        [MemberNotNull(nameof(RecycleBinFallbackOptions), nameof(_selectedRecycleBinFallback))]
+        private void InitializeRecycleBinFallback()
+        {
+            RecycleBinFallbackOptions = EnumBindingModel<Settings.RecycleBinFallbackOption>.CreateList();
+            _selectedRecycleBinFallback = RecycleBinFallbackOptions
+                .FirstOrDefault(x => x.Value == Settings.RecycleBinFallback) ?? RecycleBinFallbackOptions[0];
         }
 
         #endregion

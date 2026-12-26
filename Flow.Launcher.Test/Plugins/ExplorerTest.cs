@@ -3,13 +3,18 @@ using Flow.Launcher.Plugin.Explorer;
 using Flow.Launcher.Plugin.Explorer.Search;
 using Flow.Launcher.Plugin.Explorer.Search.DirectoryInfo;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
+using Flow.Launcher.Plugin.Explorer.ViewModels;
 using Flow.Launcher.Plugin.SharedCommands;
+using Moq;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
+using System.Windows;
 using static Flow.Launcher.Plugin.Explorer.Search.SearchManager;
 
 namespace Flow.Launcher.Test.Plugins
@@ -482,6 +487,265 @@ namespace Flow.Launcher.Test.Plugins
                 ClassicAssert.IsTrue(ResultManager.IsHomeFolderPath(path),
                     $"Expected '{path}' to be recognized as inside a home folder");
             }
+        }
+
+        [TestCase(true, ResultType.File, "plugin_explorer_move_to_recycle_bin_subtitle")]
+        [TestCase(false, ResultType.File, "plugin_explorer_deletefile_subtitle")]
+        [TestCase(true, ResultType.Folder, "plugin_explorer_move_to_recycle_bin_subtitle")]
+        [TestCase(false, ResultType.Folder, "plugin_explorer_deletefolder_subtitle")]
+        public void ContextMenu_DeleteResult_UsesExpectedSubtitle(bool deleteToRecycleBin, ResultType resultType, string expectedKey)
+        {
+            var apiMock = new Mock<IPublicAPI>();
+            apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+
+            var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+            var settings = new Settings { DeleteToRecycleBin = deleteToRecycleBin };
+            var menu = new ContextMenu(context, settings);
+
+            var results = menu.LoadContextMenus(new Result
+            {
+                ContextData = new SearchResult { FullPath = @"C:\temp\item", Type = resultType }
+            });
+
+            var deleteResult = results.First(r => r.Title == "plugin_explorer_deletefilefolder");
+            ClassicAssert.AreEqual(expectedKey, deleteResult.SubTitle);
+        }
+
+        [Test]
+        public void ContextMenu_DeleteResult_WhenConfirmationCanceled_DoesNotDelete()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), $"fl_ctx_cancel_{Path.GetRandomFileName()}.txt");
+            File.WriteAllText(tempFile, "cancel test");
+
+            try
+            {
+                var apiMock = new Mock<IPublicAPI>();
+                apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+                apiMock.Setup(x => x.ShowMsgBox(It.IsAny<string>(), It.IsAny<string>(), MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.OK))
+                    .Returns(MessageBoxResult.Cancel);
+
+                var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+                var settings = new Settings { DeleteToRecycleBin = true, ConfirmBeforeDeleting = true };
+                var menu = new ContextMenu(context, settings);
+
+                var deleteResult = menu.LoadContextMenus(new Result
+                {
+                    ContextData = new SearchResult { FullPath = tempFile, Type = ResultType.File }
+                }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+                bool actionResult = deleteResult.Action(new ActionContext());
+
+                ClassicAssert.IsFalse(actionResult);
+                ClassicAssert.IsTrue(File.Exists(tempFile));
+            }
+            finally
+            {
+                if (File.Exists(tempFile))
+                    File.Delete(tempFile);
+            }
+        }
+
+        [Test]
+        public void ContextMenu_DeleteResult_WhenConfirmBeforeDeletingIsFalse_SkipsPromptAndDeletes()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), $"fl_ctx_noprompt_{Path.GetRandomFileName()}.txt");
+            File.WriteAllText(tempFile, "no prompt test");
+
+            try
+            {
+                var apiMock = new Mock<IPublicAPI>();
+                apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+
+                var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+                var settings = new Settings { DeleteToRecycleBin = false, ConfirmBeforeDeleting = false };
+                var menu = new ContextMenu(context, settings);
+
+                var deleteResult = menu.LoadContextMenus(new Result
+                {
+                    ContextData = new SearchResult { FullPath = tempFile, Type = ResultType.File }
+                }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+                bool actionResult = deleteResult.Action(new ActionContext());
+
+                ClassicAssert.IsTrue(actionResult);
+                ClassicAssert.IsFalse(File.Exists(tempFile));
+                apiMock.Verify(x => x.ShowMsgBox(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageBoxButton>(), It.IsAny<MessageBoxImage>(), It.IsAny<MessageBoxResult>()), Times.Never);
+            }
+            finally
+            {
+                if (File.Exists(tempFile))
+                    File.Delete(tempFile);
+            }
+        }
+
+        [Test]
+        public async Task ContextMenu_DeleteResult_WhenRecycleBinEnabled_MovesToRecycleBinAsync()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), $"fl_ctx_recycle_{Path.GetRandomFileName()}.txt");
+            File.WriteAllText(tempFile, "recycle test");
+            bool cleanedUp = false;
+
+            try
+            {
+                var showMsgTcs = new TaskCompletionSource<string>();
+                var apiMock = new Mock<IPublicAPI>();
+                apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+                apiMock.Setup(x => x.ShowMsg(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                    .Callback<string, string, string>((title, _, _) => showMsgTcs.TrySetResult(title));
+
+                var context = new PluginInitContext { API = apiMock.Object };
+                Flow.Launcher.Plugin.Explorer.Main.Context = context;
+                var settings = new Settings { DeleteToRecycleBin = true, ConfirmBeforeDeleting = false };
+                var menu = new ContextMenu(context, settings);
+
+                var deleteResult = menu.LoadContextMenus(new Result
+                {
+                    ContextData = new SearchResult { FullPath = tempFile, Type = ResultType.File }
+                }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+                bool actionResult = deleteResult.Action(new ActionContext());
+
+                ClassicAssert.IsTrue(actionResult);
+                ClassicAssert.IsFalse(File.Exists(tempFile));
+                cleanedUp = FilesFoldersTest.TryCleanupRecycledTestItem(tempFile);
+                ClassicAssert.IsTrue(cleanedUp, "Expected file to exist in Recycle Bin.");
+                apiMock.Verify(x => x.ShowMsgBox(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageBoxButton>(), It.IsAny<MessageBoxImage>(), It.IsAny<MessageBoxResult>()), Times.Never);
+                var msgTitle = await showMsgTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                ClassicAssert.AreEqual("plugin_explorer_move_to_recycle_bin_success", msgTitle);
+            }
+            finally
+            {
+                if (File.Exists(tempFile))
+                    File.Delete(tempFile);
+                if (!cleanedUp)
+                    FilesFoldersTest.TryCleanupRecycledTestItem(tempFile);
+            }
+        }
+
+        [Test]
+        public void ContextMenu_DeleteResult_WhenRecycleBinNotSupportedAndUserCancels_ReturnsFalseWithoutError()
+        {
+            var apiMock = new Mock<IPublicAPI>();
+            apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+            apiMock.Setup(x => x.ShowMsgBox(
+                    "plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete",
+                    "plugin_explorer_deletefilefolder",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.OK))
+                .Returns(MessageBoxResult.Cancel);
+
+            var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+            var settings = new Settings
+            {
+                DeleteToRecycleBin = true,
+                RecycleBinFallback = Settings.RecycleBinFallbackOption.Ask,
+                ConfirmBeforeDeleting = false
+            };
+            var menu = new ContextMenu(context, settings);
+
+            var deleteResult = menu.LoadContextMenus(new Result
+            {
+                ContextData = new SearchResult { FullPath = @"\\localhost\nonexistent_share\file.txt", Type = ResultType.File }
+            }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+            bool actionResult = deleteResult.Action(new ActionContext());
+
+            ClassicAssert.IsFalse(actionResult);
+            apiMock.Verify(x => x.ShowMsgError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Test]
+        public void ContextMenu_DeleteResult_WhenRecycleBinNotSupportedAndFallbackIsAsk_AndUserConfirms_AttemptsPermanentDelete()
+        {
+            var apiMock = new Mock<IPublicAPI>();
+            apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+            apiMock.Setup(x => x.ShowMsgBox(
+                    "plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete",
+                    "plugin_explorer_deletefilefolder",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.OK))
+                .Returns(MessageBoxResult.OK);
+
+            var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+            var settings = new Settings
+            {
+                DeleteToRecycleBin = true,
+                RecycleBinFallback = Settings.RecycleBinFallbackOption.Ask,
+                ConfirmBeforeDeleting = false
+            };
+            var menu = new ContextMenu(context, settings);
+
+            var deleteResult = menu.LoadContextMenus(new Result
+            {
+                ContextData = new SearchResult { FullPath = @"\\localhost\nonexistent_share\file.txt", Type = ResultType.File }
+            }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+            bool actionResult = deleteResult.Action(new ActionContext());
+
+            ClassicAssert.IsFalse(actionResult);
+            apiMock.Verify(x => x.ShowMsgBox(
+                "plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete",
+                "plugin_explorer_deletefilefolder",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning,
+                MessageBoxResult.OK), Times.Once);
+            apiMock.Verify(x => x.ShowMsgError("plugin_explorer_fail_to_delete", It.IsAny<string>()), Times.Once);
+        }
+
+        [Test]
+        public void ContextMenu_DeleteResult_WhenRecycleBinNotSupportedAndFallbackIsPermanentDelete_SkipsPromptAndAttemptsPermanentDelete()
+        {
+            var apiMock = new Mock<IPublicAPI>();
+            apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+
+            var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+            var settings = new Settings
+            {
+                DeleteToRecycleBin = true,
+                RecycleBinFallback = Settings.RecycleBinFallbackOption.PermanentDelete,
+                ConfirmBeforeDeleting = false
+            };
+            var menu = new ContextMenu(context, settings);
+
+            var deleteResult = menu.LoadContextMenus(new Result
+            {
+                ContextData = new SearchResult { FullPath = @"\\localhost\nonexistent_share\file.txt", Type = ResultType.File }
+            }).First(r => r.Title == "plugin_explorer_deletefilefolder");
+
+            bool actionResult = deleteResult.Action(new ActionContext());
+
+            ClassicAssert.IsFalse(actionResult);
+            apiMock.Verify(x => x.ShowMsgBox(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MessageBoxButton>(), It.IsAny<MessageBoxImage>(), It.IsAny<MessageBoxResult>()), Times.Never);
+            apiMock.Verify(x => x.ShowMsgError("plugin_explorer_fail_to_delete", It.IsAny<string>()), Times.Once);
+        }
+
+        [Test]
+        public void SettingsViewModel_DeleteToRecycleBin_TogglesRecycleBinFallbackVisibility()
+        {
+            var apiMock = new Mock<IPublicAPI>();
+            apiMock.Setup(x => x.GetTranslation(It.IsAny<string>())).Returns<string>(k => k);
+
+            var context = new PluginInitContext { API = apiMock.Object };
+            Flow.Launcher.Plugin.Explorer.Main.Context = context;
+            var settings = new Settings();
+            var vm = new SettingsViewModel(context, settings);
+
+            ClassicAssert.AreEqual(Visibility.Visible, vm.RecycleBinFallbackVisibility);
+
+            vm.DeleteToRecycleBin = false;
+            ClassicAssert.AreEqual(Visibility.Collapsed, vm.RecycleBinFallbackVisibility);
+            ClassicAssert.IsFalse(settings.DeleteToRecycleBin);
+
+            vm.SelectedRecycleBinFallback = vm.RecycleBinFallbackOptions.First(x => x.Value == Settings.RecycleBinFallbackOption.PermanentDelete);
+            ClassicAssert.AreEqual(Settings.RecycleBinFallbackOption.PermanentDelete, settings.RecycleBinFallback);
         }
     }
 }
