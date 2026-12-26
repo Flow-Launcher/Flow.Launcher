@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Markup;
 using Flow.Launcher.Core.Plugin;
 using Flow.Launcher.Infrastructure;
 using Flow.Launcher.Infrastructure.UserSettings;
@@ -195,6 +196,8 @@ namespace Flow.Launcher.Core.Resource
 
                 // Change culture info
                 ChangeCultureInfo(language.LanguageCode);
+                Application.Current.Resources["SearchTextLanguage"] =
+                    XmlLanguage.GetLanguage(CultureInfo.CurrentUICulture.IetfLanguageTag);
 
                 if (updateMetadata)
                 {

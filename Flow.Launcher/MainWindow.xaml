@@ -216,7 +216,7 @@
 
     <Border MouseDown="OnMouseDown" Style="{DynamicResource WindowBorderStyle}">
         <StackPanel Orientation="Vertical">
-            <Grid x:Name="QueryBoxArea">
+            <Grid x:Name="QueryBoxArea" Language="{DynamicResource SearchTextLanguage}">
                 <Border MinHeight="30" Style="{DynamicResource QueryBoxBgStyle}">
                     <Grid>
                         <TextBox
