@@ -567,6 +567,19 @@ namespace Flow.Launcher.ViewModel
                 return;
             }
 
+            var hideWindow = false;
+            var isDialogJumpLeftClick = _isDialogJump && Settings.DialogJumpResultBehaviour == DialogJumpResultBehaviours.LeftClick;
+
+            if (!isDialogJumpLeftClick && queryResultsSelected && Settings.ConfirmBeforeOpeningResult &&
+                App.API.ShowMsgBox(
+                    Localize.confirmBeforeOpeningResultMessage(result.Title),
+                    Localize.MessageBoxTitle(),
+                    MessageBoxButton.YesNo,
+                    defaultResult: MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
             // New history result must be recorded before ExecuteAsync and Hide() is called, otherwise when in 'Empty Last Query' query style mode
             // the QueryAsync call will reconstruct the result list without the new item.
             // This must happen before ExecuteAsync because some plugin actions call HideMainWindow() inside their action,
@@ -577,9 +590,6 @@ namespace Flow.Launcher.ViewModel
                 _history.Add(result);
                 lastHistoryIndex = 1;
             }
-
-            var hideWindow = false;
-            var isDialogJumpLeftClick = _isDialogJump && Settings.DialogJumpResultBehaviour == DialogJumpResultBehaviours.LeftClick;
 
             // For Dialog Jump and left click mode, we need to navigate to the path
             if (isDialogJumpLeftClick)
@@ -597,17 +607,6 @@ namespace Flow.Launcher.ViewModel
             // For query mode, we execute the result
             else
             {
-
-                if (!ContextMenuSelected() && Settings.ConfirmBeforeOpeningResult &&
-                    App.API.ShowMsgBox(
-                        Localize.confirmBeforeOpeningResultMessage(result.Title),
-                        Localize.MessageBoxTitle(),
-                        MessageBoxButton.YesNo,
-                        defaultResult: MessageBoxResult.No) != MessageBoxResult.Yes)
-                {
-                    return;
-                }
-
                 hideWindow = await result.ExecuteAsync(new ActionContext
                 {
                     // not null means pressing modifier key + number, should ignore the modifier key
