@@ -212,8 +212,15 @@ namespace Flow.Launcher.ViewModel
             {
                 // The list box handles changes from other threads later. It then selects the first result
                 // and overwrites our selection, so update the results and the selection together on its thread.
-                if (!_dispatcher.HasShutdownStarted)
-                    _dispatcher.Invoke(() => UpdateResults(newResults, false, token));
+                try
+                {
+                    if (!_dispatcher.HasShutdownStarted)
+                        _dispatcher.Invoke(() => UpdateResults(newResults, false, token));
+                }
+                catch (OperationCanceledException) when (_dispatcher.HasShutdownStarted)
+                {
+                    // The app is closing, so the update is not needed anymore
+                }
                 return;
             }
 
