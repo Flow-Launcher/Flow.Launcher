@@ -107,13 +107,40 @@ public partial class SettingsPanePluginStoreViewModel : BaseModel
         }
     }
 
-    public IList<PluginStoreItemViewModel> ExternalPlugins => GetSortedPlugins(
-        App.API.GetPluginManifest().Select(p => new PluginStoreItemViewModel(p)));
+    private IReadOnlyList<UserPlugin> _displayedManifest;
+
+    public IList<PluginStoreItemViewModel> ExternalPlugins
+    {
+        get
+        {
+            _displayedManifest = App.API.GetPluginManifest();
+            return GetSortedPlugins(_displayedManifest.Select(p => new PluginStoreItemViewModel(p)));
+        }
+    }
+
+    internal void EnsureExternalPluginsLoaded()
+    {
+        var manifest = App.API.GetPluginManifest();
+        if (manifest.Count == 0)
+        {
+            if (!RefreshExternalPluginsCommand.IsRunning)
+            {
+                _ = RefreshExternalPluginsCommand.ExecuteAsync(null);
+            }
+            return;
+        }
+
+        if (!ReferenceEquals(_displayedManifest, manifest))
+        {
+            OnPropertyChanged(nameof(ExternalPlugins));
+        }
+    }
 
     [RelayCommand]
     private async Task RefreshExternalPluginsAsync()
     {
-        if (await App.API.UpdatePluginManifestAsync())
+        var updated = await App.API.UpdatePluginManifestAsync();
+        if (updated || !ReferenceEquals(_displayedManifest, App.API.GetPluginManifest()))
         {
             OnPropertyChanged(nameof(ExternalPlugins));
         }
