@@ -597,6 +597,13 @@ namespace Flow.Launcher.ViewModel
             // For query mode, we execute the result
             else
             {
+
+                if (Settings.ConfirmBeforeOpeningResult &&
+                    App.API.ShowMsgBox(Localize.confirmBeforeOpeningResultMessage(), Localize.MessageBoxTitle(), MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
                 hideWindow = await result.ExecuteAsync(new ActionContext
                 {
                     // not null means pressing modifier key + number, should ignore the modifier key
