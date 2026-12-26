@@ -46,17 +46,14 @@ public static class PluginInstaller
 
         try
         {
-            // at minimum should provide a name, but handle plugin that is not downloaded from plugins manifest and is a url download
-            var downloadFilename = string.IsNullOrEmpty(newPlugin.Version)
-                ? $"{newPlugin.Name}-{Guid.NewGuid()}.zip"
-                : $"{newPlugin.Name}-{newPlugin.Version}.zip";
-
-            var filePath = Path.Combine(Path.GetTempPath(), downloadFilename);
-
+            string filePath;
             using var cts = new CancellationTokenSource();
 
             if (!newPlugin.IsFromLocalInstallPath)
             {
+                if (!PluginPathValidator.TryBuildTempPluginZipPath(newPlugin.Name, newPlugin.Version, out filePath))
+                    throw new ArgumentException($"Invalid plugin name or version for plugin <{newPlugin.Name}> ({newPlugin.Version})");
+
                 await DownloadFileAsync(
                     $"{Localize.DownloadingPlugin()} {newPlugin.Name}",
                     newPlugin.UrlDownload, filePath, cts);
@@ -216,12 +213,14 @@ public static class PluginInstaller
 
         try
         {
-            var filePath = Path.Combine(Path.GetTempPath(), $"{newPlugin.Name}-{newPlugin.Version}.zip");
-
+            string filePath;
             using var cts = new CancellationTokenSource();
 
             if (!newPlugin.IsFromLocalInstallPath)
             {
+                if (!PluginPathValidator.TryBuildTempPluginZipPath(newPlugin.Name, newPlugin.Version, out filePath))
+                    throw new ArgumentException($"Invalid plugin name or version for plugin <{newPlugin.Name}> ({newPlugin.Version})");
+
                 await DownloadFileAsync(
                     $"{Localize.DownloadingPlugin()} {newPlugin.Name}",
                     newPlugin.UrlDownload, filePath, cts);
@@ -364,10 +363,11 @@ public static class PluginInstaller
     {
         var updateResults = await Task.WhenAll(resultsForUpdate.Select(async plugin =>
         {
-            var downloadToFilePath = Path.Combine(Path.GetTempPath(), $"{plugin.Name}-{plugin.NewVersion}.zip");
-
             try
             {
+                if (!PluginPathValidator.TryBuildTempPluginZipPath(plugin.Name, plugin.NewVersion, out var downloadToFilePath))
+                    throw new ArgumentException($"Invalid plugin name or version for plugin <{plugin.Name}> ({plugin.NewVersion})");
+
                 using var cts = new CancellationTokenSource();
 
                 await DownloadFileAsync(
