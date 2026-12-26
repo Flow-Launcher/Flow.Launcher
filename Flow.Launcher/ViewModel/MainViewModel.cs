@@ -599,7 +599,11 @@ namespace Flow.Launcher.ViewModel
             {
 
                 if (Settings.ConfirmBeforeOpeningResult &&
-                    App.API.ShowMsgBox(Localize.confirmBeforeOpeningResultMessage(), Localize.MessageBoxTitle(), MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                    App.API.ShowMsgBox(
+                        Localize.confirmBeforeOpeningResultMessage(result.Title),
+                        Localize.MessageBoxTitle(),
+                        MessageBoxButton.YesNo,
+                        defaultResult: MessageBoxResult.No) != MessageBoxResult.Yes)
                 {
                     return;
                 }

@@ -192,7 +192,7 @@
     <system:String x:Key="showUnknownSourceWarningToolTip">Show warning when installing plugins from unknown sources</system:String>
     <system:String x:Key="confirmBeforeOpeningResult">Confirm Before Opening Result</system:String>
     <system:String x:Key="confirmBeforeOpeningResultToolTip">Show a confirmation dialog before opening a result.</system:String>
-    <system:String x:Key="confirmBeforeOpeningResultMessage">Do you want to open the selected result?</system:String>
+    <system:String x:Key="confirmBeforeOpeningResultMessage">Do you want to open "{0}"?</system:String>
     <system:String x:Key="autoUpdatePlugins">Auto update plugins</system:String>
     <system:String x:Key="autoUpdatePluginsToolTip">Automatically check plugin updates and notify if there are any updates available</system:String>
 
