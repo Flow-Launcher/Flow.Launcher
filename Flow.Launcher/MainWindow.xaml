@@ -464,8 +464,8 @@
                         Visibility="{Binding InternalPreviewVisible, Converter={StaticResource BoolToVisibilityConverter}}">
                         <Border
                             d:DataContext="{d:DesignInstance vm:ResultViewModel}"
-                            DataContext="{Binding PreviewSelectedItem, Mode=OneWay}"
-                            Visibility="{Binding ShowDefaultPreview}">
+                            DataContext="{Binding DefaultPreviewItem, Mode=OneWay}"
+                            Visibility="{Binding ShowDefaultPreview, FallbackValue=Collapsed}">
                             <Grid
                                 Margin="0 0 10 5"
                                 VerticalAlignment="Stretch"
@@ -526,7 +526,7 @@
                                     Grid.RowSpan="2"
                                     Margin="8 10 0 10"
                                     HorizontalScrollBarVisibility="Disabled"
-                                    Markdown="{Binding PreviewDescription}"
+                                    Markdown="{Binding PreviewMarkdown, FallbackValue=''}"
                                     MarkdownStyle="{DynamicResource PreviewMarkdownStyle}"
                                     VerticalScrollBarVisibility="Auto"
                                     Visibility="{Binding IsMarkdownPreview, Converter={StaticResource BoolToVisibilityConverter}}">
