@@ -198,6 +198,10 @@
   <data name="Animations" xml:space="preserve">
     <value>Animations</value>
   </data>
+  <data name="AdvancedAppSettings" xml:space="preserve">
+    <value>Advanced app settings</value>
+    <comment>Area Apps, Windows 11 only</comment>
+  </data>
   <data name="AppColor" xml:space="preserve">
     <value>App color</value>
   </data>
@@ -988,6 +992,10 @@
     <value>Night light settings</value>
     <comment>Area System</comment>
   </data>
+  <data name="ManageAppExecutionAliases" xml:space="preserve">
+    <value>Manage app execution aliases</value>
+    <comment>Area Apps, Windows 11 only</comment>
+  </data>
   <data name="Note" xml:space="preserve">
     <value>Note</value>
   </data>
@@ -996,6 +1004,9 @@
   </data>
   <data name="NoteAdvancedGraphics" xml:space="preserve">
     <value>Only available on devices that support advanced graphics options.</value>
+  </data>
+  <data name="NoteAppExecutionAliases" xml:space="preserve">
+    <value>Opens the "Advanced app settings" page. Select "App execution aliases" there.</value>
   </data>
   <data name="NoteBattery" xml:space="preserve">
     <value>Only available on devices that have a battery, such as a tablet.</value>
