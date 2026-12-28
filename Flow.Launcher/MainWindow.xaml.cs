@@ -42,6 +42,13 @@ namespace Flow.Launcher
         // Window Event: Close Event
         public bool CanClose { get; set; } = false;
 
+        /// <summary>
+        /// True once the window has closed. The main window can be closed
+        /// externally while the process is still running; toggling it after
+        /// that must not try to update the closed window's Visibility.
+        /// </summary>
+        public bool IsClosed { get; private set; } = false;
+
         #endregion
 
         #region Private Fields
@@ -412,6 +419,8 @@ namespace Flow.Launcher
 
         private void OnClosed(object sender, EventArgs e)
         {
+            IsClosed = true;
+            _viewModel.MarkMainWindowClosed();
             try
             {
                 _hwndSource.RemoveHook(WndProc);
