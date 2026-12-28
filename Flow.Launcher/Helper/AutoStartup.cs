@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Security.Principal;
 using Flow.Launcher.Infrastructure;
@@ -17,6 +18,27 @@ public class AutoStartup
     private const string StartupPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string LogonTaskName = $"{Constant.FlowLauncher} Startup";
     private const string LogonTaskDesc = $"{Constant.FlowLauncher} Auto Startup";
+
+    // Squirrel installs each version in its own app-<version> folder and keeps
+    // Update.exe in the install root. Pointing auto-startup directly at
+    // Constant.ExecutablePath pins it to the version that created the entry,
+    // so after an update the old version keeps launching at logon (and keeps
+    // prompting to update) until the new version is started manually.
+    // Launching through Update.exe --processStart resolves the latest
+    // installed version instead, the same way Squirrel's own shortcuts do.
+    // Fall back to the executable itself when there is no Squirrel layout
+    // (e.g. a dev build), where the versioned-folder problem does not exist.
+    private static string SquirrelUpdatePath => Path.Combine(Constant.ApplicationDirectory, "Update.exe");
+
+    private static bool UseSquirrelLauncher => File.Exists(SquirrelUpdatePath);
+
+    private static string StartupExecutablePath => UseSquirrelLauncher ? SquirrelUpdatePath : Constant.ExecutablePath;
+
+    private static string StartupArguments => UseSquirrelLauncher ? $"--processStart {Constant.ApplicationFileName}" : string.Empty;
+
+    private static string StartupRegistryCommand => string.IsNullOrEmpty(StartupArguments)
+        ? $"\"{StartupExecutablePath}\""
+        : $"\"{StartupExecutablePath}\" {StartupArguments}";
 
     public static void CheckIsEnabled(bool useLogonTaskForStartup)
     {
@@ -60,18 +82,19 @@ public class AutoStartup
         {
             try
             {
-                // Check if the action is the same as the current executable path
-                // If not, we need to unschedule and reschedule the task
-                if (task.Definition.Actions.FirstOrDefault() is Microsoft.Win32.TaskScheduler.Action taskAction)
+                // Check if the action still matches the expected startup command.
+                // If not (e.g. it points at an old app-<version> folder), we need
+                // to unschedule and reschedule the task.
+                var needsRecreation = task.Definition.Actions.FirstOrDefault() is not ExecAction execAction
+                    || !(execAction.Path ?? string.Empty).Trim().Trim('"')
+                        .Equals(StartupExecutablePath, StringComparison.OrdinalIgnoreCase)
+                    || !(execAction.Arguments ?? string.Empty).Trim()
+                        .Equals(StartupArguments, StringComparison.OrdinalIgnoreCase)
+                    || task.Definition.Settings.Priority != ProcessPriorityClass.Normal;
+                if (needsRecreation)
                 {
-                    var action = taskAction.ToString().Trim();
-                    var needsRecreation = !action.Equals(Constant.ExecutablePath, StringComparison.OrdinalIgnoreCase)
-                        || task.Definition.Settings.Priority != ProcessPriorityClass.Normal;
-                    if (needsRecreation)
-                    {
-                        UnscheduleLogonTask();
-                        ScheduleLogonTask();
-                    }
+                    UnscheduleLogonTask();
+                    ScheduleLogonTask();
                 }
 
                 return true;
@@ -91,21 +114,23 @@ public class AutoStartup
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(StartupPath, true);
-            if (key != null)
+            var action = key?.GetValue(Constant.FlowLauncher) as string;
+            if (string.IsNullOrEmpty(action))
             {
-                // Check if the action is the same as the current executable path
-                // If not, we need to unschedule and reschedule the task
-                var action = (key.GetValue(Constant.FlowLauncher) as string) ?? string.Empty;
-                if (!action.Equals(Constant.ExecutablePath, StringComparison.OrdinalIgnoreCase))
-                {
-                    UnscheduleRegistry();
-                    ScheduleRegistry();
-                }
-
-                return true;
+                return false;
             }
 
-            return false;
+            // Check if the entry still matches the expected startup command.
+            // If not (e.g. it points at an old app-<version> folder), we need
+            // to unschedule and reschedule it. Note the stored value is quoted
+            // and may carry arguments, so compare against the full command.
+            if (!action.Trim().Equals(StartupRegistryCommand, StringComparison.OrdinalIgnoreCase))
+            {
+                UnscheduleRegistry();
+                ScheduleRegistry();
+            }
+
+            return true;
         }
         catch (Exception e)
         {
@@ -177,7 +202,7 @@ public class AutoStartup
         using var td = TaskService.Instance.NewTask();
         td.RegistrationInfo.Description = LogonTaskDesc;
         td.Triggers.Add(new LogonTrigger { UserId = WindowsIdentity.GetCurrent().Name, Delay = TimeSpan.FromSeconds(2) });
-        td.Actions.Add(Constant.ExecutablePath);
+        td.Actions.Add(StartupExecutablePath, StartupArguments);
 
         if (IsCurrentUserIsAdmin())
         {
@@ -233,7 +258,7 @@ public class AutoStartup
     private static bool ScheduleRegistry()
     {
         using var key = Registry.CurrentUser.OpenSubKey(StartupPath, true);
-        key?.SetValue(Constant.FlowLauncher, $"\"{Constant.ExecutablePath}\"");
+        key?.SetValue(Constant.FlowLauncher, StartupRegistryCommand);
         return true;
     }
 }
