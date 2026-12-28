@@ -205,6 +205,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -413,8 +414,26 @@
                     Text="{Binding MaxResult}"
                     ToolTip="{DynamicResource plugin_explorer_Maximum_Results_Tooltip}" />
 
-                <Button
+                <TextBlock
                     Grid.Row="12"
+                    Grid.Column="0"
+                    Margin="{StaticResource SettingPanelItemTopBottomMargin}"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource Color05B}"
+                    Text="{DynamicResource plugin_explorer_result_path_display}" />
+                <ComboBox
+                    Grid.Row="12"
+                    Grid.Column="1"
+                    Margin="{StaticResource SettingPanelItemLeftTopBottomMargin}"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    DisplayMemberPath="Description"
+                    ItemsSource="{Binding PathDisplayModes}"
+                    SelectedValue="{Binding Settings.ResultPathDisplay, Mode=TwoWay}"
+                    SelectedValuePath="Value" />
+
+                <Button
+                    Grid.Row="13"
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
                     Margin="{StaticResource SettingPanelItemTopBottomMargin}"

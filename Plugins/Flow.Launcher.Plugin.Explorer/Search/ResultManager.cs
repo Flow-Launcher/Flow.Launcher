@@ -101,6 +101,67 @@ namespace Flow.Launcher.Plugin.Explorer.Search
                 : GetPathWithActionKeyword(path, resultType, query.ActionKeyword);
         }
 
+        public static void ApplyPathDisplay(Result result, Settings settings)
+        {
+            // File subtitles contain the parent directory. Leave commands and drive usage alone.
+            if (result.ContextData is not SearchResult { Type: ResultType.File or ResultType.Folder } item
+                || !Path.IsPathFullyQualified(result.SubTitle))
+                return;
+
+            var path = result.SubTitle;
+            var display = settings.ResultPathDisplay switch
+            {
+                Settings.PathDisplayMode.RelativeToQuickAccess => RelativeToQuickAccess(path, settings),
+                Settings.PathDisplayMode.Shortened => ShortenPath(path),
+                _ => path
+            };
+
+            if (display != path)
+            {
+                // Identical tails on different shares must remain distinct in history and pinned results.
+                result.RecordKey = item.FullPath;
+                result.SubTitle = display;
+            }
+        }
+
+        private static string RelativeToQuickAccess(string path, Settings settings)
+        {
+            var bestLength = 0;
+            var normalized = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+            foreach (var link in settings.QuickAccessLinks)
+            {
+                if (link.Type == ResultType.File || string.IsNullOrEmpty(link.Path))
+                    continue;
+
+                var root = link.Path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+                    .AsSpan().TrimEnd(Path.DirectorySeparatorChar);
+                if (root.Length <= bestLength || root.Length >= path.Length)
+                    continue;
+
+                if (normalized[root.Length] == Path.DirectorySeparatorChar
+                    && normalized.AsSpan().StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    bestLength = root.Length;
+            }
+
+            return bestLength == 0 || bestLength + 1 == path.Length ? path : path[(bestLength + 1)..];
+        }
+
+        private static string ShortenPath(string path)
+        {
+            var trimmed = Path.TrimEndingDirectorySeparator(path);
+            var parent = Path.GetDirectoryName(trimmed.AsSpan());
+            var parentName = Path.GetFileName(parent);
+            if (parentName.IsEmpty)
+                return path;
+
+            // Keep the drive letter if only the drive root would be removed.
+            var start = parent.Length - parentName.Length;
+            if (start < 2 || trimmed[start - 2] == Path.VolumeSeparatorChar)
+                return path;
+
+            return @"…\" + trimmed[start..];
+        }
+
         public static Result CreateResult(Query query, SearchResult result)
         {
             return result.Type switch

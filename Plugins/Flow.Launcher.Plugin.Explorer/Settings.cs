@@ -39,6 +39,8 @@ namespace Flow.Launcher.Plugin.Explorer
 
         public bool DisplayMoreInformationInToolTip { get; set; } = false;
 
+        public PathDisplayMode ResultPathDisplay { get; set; } = PathDisplayMode.Full;
+
         public bool BoostHomeFolderScore { get; set; } = true;
 
         public string SearchActionKeyword { get; set; } = Query.GlobalPluginWildcardSign;
@@ -120,6 +122,16 @@ namespace Flow.Launcher.Plugin.Explorer
             ContentIndexSearchEngineOption.WindowsIndex => WindowsIndexSearchManager,
             _ => throw new ArgumentOutOfRangeException(nameof(ContentSearchEngine))
         };
+
+        public enum PathDisplayMode
+        {
+            [Description("plugin_explorer_result_path_full")]
+            Full,
+            [Description("plugin_explorer_result_path_relative")]
+            RelativeToQuickAccess,
+            [Description("plugin_explorer_result_path_shortened")]
+            Shortened
+        }
 
         public enum PathEnumerationEngineOption
         {

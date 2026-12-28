@@ -24,6 +24,9 @@ namespace Flow.Launcher.Plugin.Explorer.ViewModels
 
         internal PluginInitContext Context { get; set; }
 
+        public IReadOnlyList<EnumBindingModel<Settings.PathDisplayMode>> PathDisplayModes { get; } =
+            EnumBindingModel<Settings.PathDisplayMode>.CreateList();
+
         public IReadOnlyList<EnumBindingModel<Settings.IndexSearchEngineOption>> IndexSearchEngines { get; set; }
         public IReadOnlyList<EnumBindingModel<Settings.ContentIndexSearchEngineOption>> ContentIndexSearchEngines { get; set; }
         public IReadOnlyList<EnumBindingModel<Settings.PathEnumerationEngineOption>> PathEnumerationEngines { get; set; }

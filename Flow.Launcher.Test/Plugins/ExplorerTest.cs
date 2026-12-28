@@ -2,6 +2,7 @@
 using Flow.Launcher.Plugin.Explorer;
 using Flow.Launcher.Plugin.Explorer.Search;
 using Flow.Launcher.Plugin.Explorer.Search.DirectoryInfo;
+using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
 using Flow.Launcher.Plugin.SharedCommands;
 using NUnit.Framework;
@@ -376,6 +377,93 @@ namespace Flow.Launcher.Test.Plugins
             // Then
             ClassicAssert.AreEqual(result, expectedResult);
         }
+
+        [Test]
+        public void ResultPathDisplay_DefaultKeepsFullPath()
+        {
+            const string path = @"\\server\share\folder\subfolder\item";
+            var result = FolderResult(path);
+
+            ResultManager.ApplyPathDisplay(result, new Settings());
+
+            Assert.That(result.SubTitle, Is.EqualTo(path));
+            Assert.That(result.RecordKey, Is.Null);
+        }
+
+        [TestCase(@"\\server\share\folder\subfolder\item", @"subfolder\item")]
+        [TestCase(@"\\SERVER\share\folder2\item", @"folder2\item")]
+        [TestCase(@"\\server\share2\folder\item", @"\\server\share2\folder\item")]
+        [TestCase(@"D:\Work\item", @"Work\item")]
+        [TestCase(@"D:/Work/item", @"Work/item")]
+        [TestCase(@"C:/other/item", @"C:/other/item")]
+        [TestCase(@"C:\Documents\item", @"C:\Documents\item")]
+        public void RelativePath_UsesMostSpecificQuickAccessDirectory(string path, string expected)
+        {
+            var settings = new Settings
+            {
+                ResultPathDisplay = Settings.PathDisplayMode.RelativeToQuickAccess,
+                QuickAccessLinks =
+                [
+                    new AccessLink { Path = @"\\SERVER\share\folder\" },
+                    new AccessLink { Path = @"\\server\share", Type = ResultType.Volume },
+                    new AccessLink { Path = @"D:\", Type = ResultType.Volume },
+                    new AccessLink { Path = @"C:\Documents", Type = ResultType.File }
+                ]
+            };
+            var result = FolderResult(path);
+
+            ResultManager.ApplyPathDisplay(result, settings);
+
+            Assert.That(result.SubTitle, Is.EqualTo(expected));
+        }
+
+        [TestCase(@"\\server\share\folder\subfolder\item", @"…\subfolder\item")]
+        [TestCase(@"\\server\share\folder\item", @"…\folder\item")]
+        [TestCase(@"\\server\share\folder", @"\\server\share\folder")]
+        [TestCase(@"\\server\share", @"\\server\share")]
+        [TestCase(@"C:\", @"C:\")]
+        [TestCase(@"C:\folder\item", @"C:\folder\item")]
+        [TestCase(@"C:\folder\subfolder\item\", @"…\subfolder\item")]
+        public void ShortenedPath_KeepsLastTwoFoldersWithoutSplittingRoots(string path, string expected)
+        {
+            var result = FolderResult(path);
+
+            ResultManager.ApplyPathDisplay(result, new Settings { ResultPathDisplay = Settings.PathDisplayMode.Shortened });
+
+            Assert.That(result.SubTitle, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ShortenedPath_PreservesFileActionsAndDistinctRecordKeys()
+        {
+            var settings = new Settings { ResultPathDisplay = Settings.PathDisplayMode.Shortened };
+            foreach (var server in new[] { "first", "second" })
+            {
+                var path = $@"\\{server}\share\folder\subfolder\report.txt";
+                var result = new Result
+                {
+                    Title = "report.txt",
+                    SubTitle = Path.GetDirectoryName(path),
+                    CopyText = path,
+                    SubTitleToolTip = path,
+                    ContextData = new SearchResult { Type = ResultType.File, FullPath = path }
+                };
+
+                ResultManager.ApplyPathDisplay(result, settings);
+
+                Assert.That(result.SubTitle, Is.EqualTo(@"…\folder\subfolder"));
+                Assert.That(result.CopyText, Is.EqualTo(path));
+                Assert.That(result.SubTitleToolTip, Is.EqualTo(path));
+                Assert.That(result.RecordKey, Is.EqualTo(path));
+            }
+        }
+
+        private static Result FolderResult(string path) => new()
+        {
+            Title = Path.GetFileName(path),
+            SubTitle = path,
+            ContextData = new SearchResult { Type = ResultType.Folder, FullPath = path }
+        };
 
         [TestCase(@"c:\foo", @"c:\foo", true)]
         [TestCase(@"C:\Foo\", @"c:\foo\", true)]
