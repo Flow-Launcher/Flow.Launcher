@@ -254,7 +254,15 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"length(`""`)", "1")]
         [TestCase(@"length(`(`)", "1")]
         [TestCase(@"length(""(""" , "1")]
+        [TestCase(@"length(""pow(2,3""", "7")]
+        [TestCase(@"length(@""\"")", "1")]
+        [TestCase(@"length(@""""""("")", "2")]
         [TestCase(@"(2+3 /* ) */", "5")]
+        [TestCase(@"pow(2,3 /* ) */", "8")]
+        [TestCase(@"log(100 /* ) */", "2")]
+        [TestCase(@"pow(2,3 // note", "8")]
+        [TestCase(@"log(100 // note", "2")]
+        [TestCase(@"ln(e // note", "1")]
         public void AutoCloseParenthesesTest_Enabled(string expression, string result)
         {
             _settings.AutoCloseParentheses = true;

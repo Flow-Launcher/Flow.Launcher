@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Controls;
 using Flow.Launcher.Plugin.Calculator.Storage;
@@ -83,6 +84,14 @@ namespace Flow.Launcher.Plugin.Calculator
                 var groupSep = GetGroupSeparator(decimalSep);
                 var expression = NumberRegex.Replace(search, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
 
+                List<(string Text, bool IsLineComment)> maskedTokens = null;
+                if (expression.IndexOfAny(['"', '`']) >= 0
+                    || expression.Contains("//", StringComparison.Ordinal)
+                    || expression.Contains("/*", StringComparison.Ordinal))
+                {
+                    expression = MaskLiteralsAndComments(expression, out maskedTokens);
+                }
+
                 if (_settings.AutoCloseParentheses)
                 {
                     expression = AutoCloseParentheses(expression);
@@ -123,6 +132,11 @@ namespace Flow.Launcher.Plugin.Calculator
                     } while (previous != expression);
                 }
                 // WORKAROUND END
+
+                if (maskedTokens is { Count: > 0 })
+                {
+                    expression = RestoreLiteralsAndComments(expression, maskedTokens);
+                }
 
                 var result = MagesEngine.Interpret(expression);
 
@@ -328,16 +342,18 @@ namespace Flow.Launcher.Plugin.Calculator
         {
             Normal,
             DoubleQuote,
+            VerbatimString,
             Backtick,
             BlockComment,
             LineComment
         }
 
-        internal static string AutoCloseParentheses(string expression)
+        private static string MaskLiteralsAndComments(string expression, out List<(string Text, bool IsLineComment)> tokens)
         {
-            int openCount = 0;
-            int missingOpen = 0;
+            tokens = [];
+            var sb = new StringBuilder(expression.Length);
             var state = ScanState.Normal;
+            int tokenStart = 0;
 
             for (int i = 0; i < expression.Length; i++)
             {
@@ -345,61 +361,153 @@ namespace Flow.Launcher.Plugin.Calculator
                 switch (state)
                 {
                     case ScanState.Normal:
-                        if (c == '"')
+                        if (c == '@' && i + 1 < expression.Length && expression[i + 1] == '"')
                         {
+                            tokenStart = i;
+                            state = ScanState.VerbatimString;
+                            i++;
+                        }
+                        else if (c == '"')
+                        {
+                            tokenStart = i;
                             state = ScanState.DoubleQuote;
                         }
                         else if (c == '`')
                         {
+                            tokenStart = i;
                             state = ScanState.Backtick;
                         }
                         else if (c == '/' && i + 1 < expression.Length && expression[i + 1] == '*')
                         {
+                            tokenStart = i;
                             state = ScanState.BlockComment;
                             i++;
                         }
                         else if (c == '/' && i + 1 < expression.Length && expression[i + 1] == '/')
                         {
+                            tokenStart = i;
                             state = ScanState.LineComment;
                             i++;
                         }
-                        else if (c == '(')
+                        else
                         {
-                            openCount++;
-                        }
-                        else if (c == ')')
-                        {
-                            if (openCount > 0)
-                                openCount--;
-                            else
-                                missingOpen++;
+                            sb.Append(c);
                         }
                         break;
 
                     case ScanState.DoubleQuote:
                         if (c == '\\' && i + 1 < expression.Length)
+                        {
                             i++;
+                        }
                         else if (c == '"')
+                        {
+                            sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                            tokens.Add((expression[tokenStart..(i + 1)], false));
                             state = ScanState.Normal;
+                        }
+                        break;
+
+                    case ScanState.VerbatimString:
+                        if (c == '"')
+                        {
+                            if (i + 1 < expression.Length && expression[i + 1] == '"')
+                            {
+                                i++;
+                            }
+                            else
+                            {
+                                sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                                tokens.Add((expression[tokenStart..(i + 1)], false));
+                                state = ScanState.Normal;
+                            }
+                        }
                         break;
 
                     case ScanState.Backtick:
                         if (c == '`')
+                        {
+                            sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                            tokens.Add((expression[tokenStart..(i + 1)], false));
                             state = ScanState.Normal;
+                        }
                         break;
 
                     case ScanState.BlockComment:
                         if (c == '*' && i + 1 < expression.Length && expression[i + 1] == '/')
                         {
-                            state = ScanState.Normal;
                             i++;
+                            sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                            tokens.Add((expression[tokenStart..(i + 1)], false));
+                            state = ScanState.Normal;
                         }
                         break;
 
                     case ScanState.LineComment:
                         if (c == '\n')
+                        {
+                            sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                            tokens.Add((expression[tokenStart..i], true));
+                            sb.Append('\n');
                             state = ScanState.Normal;
+                        }
                         break;
+                }
+            }
+
+            if (state != ScanState.Normal)
+            {
+                sb.Append('\0').Append('M').Append(tokens.Count).Append('\0');
+                tokens.Add((expression[tokenStart..], state == ScanState.LineComment));
+            }
+
+            return sb.ToString();
+        }
+
+        private static string RestoreLiteralsAndComments(string expression, List<(string Text, bool IsLineComment)> tokens)
+        {
+            var sb = new StringBuilder(expression.Length);
+            int i = 0;
+            while (i < expression.Length)
+            {
+                if (expression[i] == '\0' && i + 1 < expression.Length && expression[i + 1] == 'M')
+                {
+                    int end = expression.IndexOf('\0', i + 2);
+                    if (end > i + 2 && int.TryParse(expression.AsSpan(i + 2, end - i - 2), out int idx) && (uint)idx < (uint)tokens.Count)
+                    {
+                        var (text, isLineComment) = tokens[idx];
+                        sb.Append(text);
+                        if (isLineComment && end + 1 < expression.Length && expression[end + 1] != '\n' && expression[end + 1] != '\r')
+                        {
+                            sb.Append('\n');
+                        }
+                        i = end + 1;
+                        continue;
+                    }
+                }
+                sb.Append(expression[i]);
+                i++;
+            }
+            return sb.ToString();
+        }
+
+        internal static string AutoCloseParentheses(string expression)
+        {
+            int openCount = 0;
+            int missingOpen = 0;
+
+            foreach (char c in expression)
+            {
+                if (c == '(')
+                {
+                    openCount++;
+                }
+                else if (c == ')')
+                {
+                    if (openCount > 0)
+                        openCount--;
+                    else
+                        missingOpen++;
                 }
             }
 
@@ -407,10 +515,7 @@ namespace Flow.Launcher.Plugin.Calculator
                 return expression;
 
             var prefix = missingOpen > 0 ? new string('(', missingOpen) : string.Empty;
-            var suffix = openCount > 0
-                ? (state == ScanState.LineComment ? "\n" : string.Empty) + new string(')', openCount)
-                : string.Empty;
-
+            var suffix = openCount > 0 ? new string(')', openCount) : string.Empty;
             return prefix + expression + suffix;
         }
 
