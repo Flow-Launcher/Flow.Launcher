@@ -30,7 +30,24 @@ public class AutoStartup
     // (e.g. a dev build), where the versioned-folder problem does not exist.
     private static string SquirrelUpdatePath => Path.Combine(Constant.ApplicationDirectory, "Update.exe");
 
-    private static bool UseSquirrelLauncher => File.Exists(SquirrelUpdatePath);
+    // Update.exe sitting next to us is not by itself proof of a Squirrel
+    // install: post_build.ps1 also copies it beside the release output
+    // (Output\Update.exe next to Output\Release), where --processStart
+    // would find no app-<version> folder to launch from. Only use the
+    // launcher when we are actually running from a versioned
+    // app-<version> folder under the install root.
+    private static bool IsInSquirrelVersionFolder
+    {
+        get
+        {
+            var folderName = Path.GetFileName(
+                Constant.ProgramDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            return folderName.StartsWith("app-", StringComparison.OrdinalIgnoreCase)
+                && folderName.Length > "app-".Length;
+        }
+    }
+
+    private static bool UseSquirrelLauncher => IsInSquirrelVersionFolder && File.Exists(SquirrelUpdatePath);
 
     private static string StartupExecutablePath => UseSquirrelLauncher ? SquirrelUpdatePath : Constant.ExecutablePath;
 
@@ -84,17 +101,23 @@ public class AutoStartup
             {
                 // Check if the action still matches the expected startup command.
                 // If not (e.g. it points at an old app-<version> folder), we need
-                // to unschedule and reschedule the task.
+                // to recreate the task.
                 var needsRecreation = task.Definition.Actions.FirstOrDefault() is not ExecAction execAction
                     || !(execAction.Path ?? string.Empty).Trim().Trim('"')
                         .Equals(StartupExecutablePath, StringComparison.OrdinalIgnoreCase)
                     || !(execAction.Arguments ?? string.Empty).Trim()
                         .Equals(StartupArguments, StringComparison.OrdinalIgnoreCase)
                     || task.Definition.Settings.Priority != ProcessPriorityClass.Normal;
-                if (needsRecreation)
+                if (needsRecreation && !ScheduleLogonTask())
                 {
-                    UnscheduleLogonTask();
-                    ScheduleLogonTask();
+                    // RegisterTaskDefinition creates or updates the task, so
+                    // there is no need to delete the old one first: if
+                    // registering the new definition fails, the old task is
+                    // still in place. Surface the failure instead of
+                    // silently leaving auto-startup pointing at the old
+                    // version (or, with delete-then-create, gone entirely).
+                    throw new InvalidOperationException(
+                        "Failed to update the auto-startup logon task to the current startup command.");
                 }
 
                 return true;
@@ -114,19 +137,29 @@ public class AutoStartup
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(StartupPath, true);
-            var action = key?.GetValue(Constant.FlowLauncher) as string;
-            if (string.IsNullOrEmpty(action))
+            var rawAction = key?.GetValue(Constant.FlowLauncher);
+            if (rawAction == null)
             {
                 return false;
             }
 
+            // A value exists, so the entry counts as enabled even when it
+            // is empty or not a string at all: reporting it as disabled
+            // would leave the residual value behind in logon-task mode,
+            // where CheckIsEnabled only removes the registry entry when
+            // this returns true. Such a value is stale and is repaired
+            // below like any other mismatch.
+            var action = rawAction as string;
+
             // Check if the entry still matches the expected startup command.
-            // If not (e.g. it points at an old app-<version> folder), we need
-            // to unschedule and reschedule it. Note the stored value is quoted
-            // and may carry arguments, so compare against the full command.
-            if (!action.Trim().Equals(StartupRegistryCommand, StringComparison.OrdinalIgnoreCase))
+            // If not (e.g. it points at an old app-<version> folder), rewrite
+            // it; SetValue overwrites in place, so there is no need to delete
+            // the old value first. Note the stored value is quoted and may
+            // carry arguments, so compare against the full command.
+            if (action == null
+                || string.IsNullOrWhiteSpace(action)
+                || !action.Trim().Equals(StartupRegistryCommand, StringComparison.OrdinalIgnoreCase))
             {
-                UnscheduleRegistry();
                 ScheduleRegistry();
             }
 
