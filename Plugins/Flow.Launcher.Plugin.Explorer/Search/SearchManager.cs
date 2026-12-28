@@ -57,13 +57,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search
         {
             var results = await SearchCoreAsync(query, token).ConfigureAwait(false);
 
-            // Deduplication and excluded-directory checks need the original subtitles.
-            if (Settings.ResultPathDisplay != PathDisplayMode.Full)
-            {
-                foreach (var result in results)
-                    ResultManager.ApplyPathDisplay(result, Settings);
-            }
-
+            ResultManager.ApplyPathDisplay(results, Settings);
             return results;
         }
 

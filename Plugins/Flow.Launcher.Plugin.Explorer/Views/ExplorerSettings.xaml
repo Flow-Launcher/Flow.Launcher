@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="clr-namespace:Flow.Launcher.Plugin.Explorer"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:qa="clr-namespace:Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
@@ -427,10 +428,12 @@
                     Margin="{StaticResource SettingPanelItemLeftTopBottomMargin}"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
-                    DisplayMemberPath="Description"
-                    ItemsSource="{Binding PathDisplayModes}"
                     SelectedValue="{Binding Settings.ResultPathDisplay, Mode=TwoWay}"
-                    SelectedValuePath="Value" />
+                    SelectedValuePath="Tag">
+                    <ComboBoxItem Content="{DynamicResource plugin_explorer_result_path_full}" Tag="{x:Static local:Settings+PathDisplayMode.Full}" />
+                    <ComboBoxItem Content="{DynamicResource plugin_explorer_result_path_relative}" Tag="{x:Static local:Settings+PathDisplayMode.RelativeToQuickAccess}" />
+                    <ComboBoxItem Content="{DynamicResource plugin_explorer_result_path_shortened}" Tag="{x:Static local:Settings+PathDisplayMode.Shortened}" />
+                </ComboBox>
 
                 <Button
                     Grid.Row="13"

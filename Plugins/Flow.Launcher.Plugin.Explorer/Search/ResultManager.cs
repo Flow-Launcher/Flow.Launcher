@@ -101,26 +101,25 @@ namespace Flow.Launcher.Plugin.Explorer.Search
                 : GetPathWithActionKeyword(path, resultType, query.ActionKeyword);
         }
 
-        public static void ApplyPathDisplay(Result result, Settings settings)
+        public static void ApplyPathDisplay(IEnumerable<Result> results, Settings settings)
         {
-            // File subtitles contain the parent directory. Leave commands and drive usage alone.
-            if (result.ContextData is not SearchResult { Type: ResultType.File or ResultType.Folder } item
-                || !Path.IsPathFullyQualified(result.SubTitle))
+            var mode = settings.ResultPathDisplay;
+            if (mode == Settings.PathDisplayMode.Full)
                 return;
 
-            var path = result.SubTitle;
-            var display = settings.ResultPathDisplay switch
+            foreach (var result in results)
             {
-                Settings.PathDisplayMode.RelativeToQuickAccess => RelativeToQuickAccess(path, settings),
-                Settings.PathDisplayMode.Shortened => ShortenPath(path),
-                _ => path
-            };
+                // File subtitles contain the parent directory. Leave commands and drive usage alone.
+                if (result.ContextData is not SearchResult { Type: ResultType.File or ResultType.Folder }
+                    || !Path.IsPathFullyQualified(result.SubTitle))
+                    continue;
 
-            if (display != path)
-            {
-                // Identical tails on different shares must remain distinct in history and pinned results.
-                result.RecordKey = item.FullPath;
-                result.SubTitle = display;
+                result.DisplaySubTitle = mode switch
+                {
+                    Settings.PathDisplayMode.RelativeToQuickAccess => RelativeToQuickAccess(result.SubTitle, settings),
+                    Settings.PathDisplayMode.Shortened => ShortenPath(result.SubTitle),
+                    _ => null
+                };
             }
         }
 

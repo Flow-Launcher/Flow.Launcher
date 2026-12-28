@@ -5,9 +5,12 @@ using Flow.Launcher.Plugin.Explorer.Search.DirectoryInfo;
 using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
 using Flow.Launcher.Plugin.SharedCommands;
+using Flow.Launcher.Storage;
+using Flow.Launcher.ViewModel;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.Versioning;
@@ -384,7 +387,7 @@ namespace Flow.Launcher.Test.Plugins
             const string path = @"\\server\share\folder\subfolder\item";
             var result = FolderResult(path);
 
-            ResultManager.ApplyPathDisplay(result, new Settings());
+            ResultManager.ApplyPathDisplay([result], new Settings());
 
             Assert.That(result.SubTitle, Is.EqualTo(path));
             Assert.That(result.RecordKey, Is.Null);
@@ -412,9 +415,9 @@ namespace Flow.Launcher.Test.Plugins
             };
             var result = FolderResult(path);
 
-            ResultManager.ApplyPathDisplay(result, settings);
+            ResultManager.ApplyPathDisplay([result], settings);
 
-            Assert.That(result.SubTitle, Is.EqualTo(expected));
+            Assert.That(result.DisplaySubTitle, Is.EqualTo(expected));
         }
 
         [TestCase(@"\\server\share\folder\subfolder\item", @"…\subfolder\item")]
@@ -428,34 +431,91 @@ namespace Flow.Launcher.Test.Plugins
         {
             var result = FolderResult(path);
 
-            ResultManager.ApplyPathDisplay(result, new Settings { ResultPathDisplay = Settings.PathDisplayMode.Shortened });
+            ResultManager.ApplyPathDisplay([result], new Settings { ResultPathDisplay = Settings.PathDisplayMode.Shortened });
 
-            Assert.That(result.SubTitle, Is.EqualTo(expected));
+            Assert.That(result.DisplaySubTitle, Is.EqualTo(expected));
         }
 
         [Test]
-        public void ShortenedPath_PreservesFileActionsAndDistinctRecordKeys()
+        public void PathDisplay_UsesOneModeForTheBatch()
         {
             var settings = new Settings { ResultPathDisplay = Settings.PathDisplayMode.Shortened };
-            foreach (var server in new[] { "first", "second" })
+            var first = FolderResult(@"C:\root\a\first");
+            var second = FolderResult(@"C:\root\b\second");
+
+            IEnumerable<Result> Results()
             {
-                var path = $@"\\{server}\share\folder\subfolder\report.txt";
+                yield return first;
+                settings.ResultPathDisplay = Settings.PathDisplayMode.Full;
+                yield return second;
+            }
+
+            ResultManager.ApplyPathDisplay(Results(), settings);
+
+            Assert.That(first.DisplaySubTitle, Is.EqualTo(@"…\a\first"));
+            Assert.That(second.DisplaySubTitle, Is.EqualTo(@"…\b\second"));
+        }
+
+        [Test]
+        public void PathDisplay_PreservesPinnedAndLastOpenedIdentity(
+            [Values] Settings.PathDisplayMode savedMode,
+            [Values] Settings.PathDisplayMode currentMode,
+            [Values(ResultType.File, ResultType.Folder)] ResultType type)
+        {
+            Result Create(string server, Settings.PathDisplayMode mode)
+            {
+                var root = $@"\\{server}\share";
+                var path = root + @"\folder\subfolder\item";
                 var result = new Result
                 {
-                    Title = "report.txt",
-                    SubTitle = Path.GetDirectoryName(path),
+                    Title = "item",
+                    SubTitle = type == ResultType.File ? Path.GetDirectoryName(path) : path,
                     CopyText = path,
                     SubTitleToolTip = path,
-                    ContextData = new SearchResult { Type = ResultType.File, FullPath = path }
+                    ContextData = new SearchResult { Type = type, FullPath = path },
+                    PluginID = "Explorer",
+                    OriginQuery = new Query { TrimmedQuery = "item" }
                 };
-
-                ResultManager.ApplyPathDisplay(result, settings);
-
-                Assert.That(result.SubTitle, Is.EqualTo(@"…\folder\subfolder"));
-                Assert.That(result.CopyText, Is.EqualTo(path));
-                Assert.That(result.SubTitleToolTip, Is.EqualTo(path));
-                Assert.That(result.RecordKey, Is.EqualTo(path));
+                ResultManager.ApplyPathDisplay([result], new Settings
+                {
+                    ResultPathDisplay = mode,
+                    QuickAccessLinks = [new AccessLink { Path = root }]
+                });
+                return result;
             }
+
+            var saved = Create("first", savedMode);
+            var pin = new Record { Title = saved.Title, SubTitle = saved.SubTitle, PluginID = saved.PluginID };
+            var history = new History();
+            history.Add(saved);
+            var current = Create("first", currentMode);
+            var other = Create("second", currentMode);
+            history.Add(current);
+            history.Add(other);
+
+            const string path = @"\\first\share\folder\subfolder\item";
+            Assert.That(current.SubTitle, Is.EqualTo(type == ResultType.File ? Path.GetDirectoryName(path) : path));
+            var view = new ResultViewModel(current.Clone(), null);
+            var expectedDisplay = currentMode switch
+            {
+                Settings.PathDisplayMode.RelativeToQuickAccess => type == ResultType.File ? @"folder\subfolder" : @"folder\subfolder\item",
+                Settings.PathDisplayMode.Shortened => type == ResultType.File ? @"…\folder\subfolder" : @"…\subfolder\item",
+                _ => current.SubTitle
+            };
+            Assert.That(view.DisplaySubTitle, Is.EqualTo(expectedDisplay));
+            Assert.That(view.PreviewDescription, Is.EqualTo(current.SubTitle));
+            Assert.That(view.ShowSubTitleToolTip, Is.EqualTo(path));
+            Assert.That(current.RecordKey, Is.Null);
+            Assert.That(current.CopyText, Is.EqualTo(path));
+            Assert.That(current.SubTitleToolTip, Is.EqualTo(path));
+            Assert.That(pin.Equals(current), Is.True);
+            Assert.That(pin.Equals(other), Is.False);
+            Assert.That(history.LastOpenedHistoryItems, Has.Count.EqualTo(2));
+            var original = history.LastOpenedHistoryItems[0];
+            Assert.That(original.Equals(current), Is.True);
+            Assert.That(original.Equals(other), Is.False);
+            Assert.That(history.Remove(original, removeAllMatchingResults: true), Is.EqualTo(1));
+            Assert.That(history.LastOpenedHistoryItems[0].Equals(other), Is.True);
         }
 
         private static Result FolderResult(string path) => new()

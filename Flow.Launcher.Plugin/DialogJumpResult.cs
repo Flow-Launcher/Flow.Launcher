@@ -20,6 +20,7 @@
             {
                 Title = Title,
                 SubTitle = SubTitle,
+                DisplaySubTitle = DisplaySubTitle,
                 ActionKeywordAssigned = ActionKeywordAssigned,
                 CopyText = CopyText,
                 AutoCompleteText = AutoCompleteText,
@@ -59,6 +60,7 @@
             {
                 Title = result.Title,
                 SubTitle = result.SubTitle,
+                DisplaySubTitle = result.DisplaySubTitle,
                 ActionKeywordAssigned = result.ActionKeywordAssigned,
                 CopyText = result.CopyText,
                 AutoCompleteText = result.AutoCompleteText,

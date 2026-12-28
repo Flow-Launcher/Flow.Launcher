@@ -151,6 +151,8 @@ namespace Flow.Launcher.ViewModel
             ? Result.Title
             : Result.TitleToolTip;
 
+        public string DisplaySubTitle => Result.DisplaySubTitle ?? Result.SubTitle;
+
         public string ShowSubTitleToolTip => string.IsNullOrEmpty(Result.SubTitleToolTip)
             ? Result.SubTitle
             : Result.SubTitleToolTip;

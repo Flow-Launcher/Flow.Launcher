@@ -125,11 +125,8 @@ namespace Flow.Launcher.Plugin.Explorer
 
         public enum PathDisplayMode
         {
-            [Description("plugin_explorer_result_path_full")]
             Full,
-            [Description("plugin_explorer_result_path_relative")]
             RelativeToQuickAccess,
-            [Description("plugin_explorer_result_path_shortened")]
             Shortened
         }
 

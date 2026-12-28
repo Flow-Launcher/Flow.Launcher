@@ -203,7 +203,7 @@
                                 FontSize="{Binding Settings.ResultSubItemFontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                 IsEnabled="False"
                                 Style="{DynamicResource ItemSubTitleStyle}"
-                                Text="{Binding Result.SubTitle}"
+                                Text="{Binding DisplaySubTitle}"
                                 TextTrimming="CharacterEllipsis"
                                 ToolTip="{Binding ShowSubTitleToolTip}"
                                 ToolTipService.ShowOnDisabled="True" />
