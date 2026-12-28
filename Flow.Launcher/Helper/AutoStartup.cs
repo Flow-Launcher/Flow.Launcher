@@ -290,8 +290,14 @@ public class AutoStartup
 
     private static bool ScheduleRegistry()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(StartupPath, true);
-        key?.SetValue(Constant.FlowLauncher, StartupRegistryCommand);
+        // CreateSubKey creates the Run key when it does not exist yet;
+        // OpenSubKey would return null in that case and the write below
+        // would be silently skipped while still reporting success, so
+        // auto-startup would never actually be registered.
+        using var key = Registry.CurrentUser.CreateSubKey(StartupPath, true)
+            ?? throw new InvalidOperationException(
+                $"Failed to open or create the auto-startup registry key: {StartupPath}");
+        key.SetValue(Constant.FlowLauncher, StartupRegistryCommand);
         return true;
     }
 }
