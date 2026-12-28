@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -82,6 +82,11 @@ namespace Flow.Launcher.Plugin.Calculator
                 var decimalSep = GetDecimalSeparator();
                 var groupSep = GetGroupSeparator(decimalSep);
                 var expression = NumberRegex.Replace(search, m => NormalizeNumber(m.Value, isFunctionPresent, decimalSep, groupSep));
+
+                if (_settings.AutoCloseParentheses)
+                {
+                    expression = AutoCloseParentheses(expression);
+                }
 
                 // WORKAROUND START: The 'pow' function in Mages v3.0.0 is broken.
                 // https://github.com/FlorianRappl/Mages/issues/132
@@ -317,6 +322,96 @@ namespace Flow.Launcher.Plugin.Calculator
                 Context.API.ChangeQuery(fullQuery, true);
                 return false;
             };
+        }
+
+        private enum ScanState
+        {
+            Normal,
+            DoubleQuote,
+            Backtick,
+            BlockComment,
+            LineComment
+        }
+
+        internal static string AutoCloseParentheses(string expression)
+        {
+            int openCount = 0;
+            int missingOpen = 0;
+            var state = ScanState.Normal;
+
+            for (int i = 0; i < expression.Length; i++)
+            {
+                char c = expression[i];
+                switch (state)
+                {
+                    case ScanState.Normal:
+                        if (c == '"')
+                        {
+                            state = ScanState.DoubleQuote;
+                        }
+                        else if (c == '`')
+                        {
+                            state = ScanState.Backtick;
+                        }
+                        else if (c == '/' && i + 1 < expression.Length && expression[i + 1] == '*')
+                        {
+                            state = ScanState.BlockComment;
+                            i++;
+                        }
+                        else if (c == '/' && i + 1 < expression.Length && expression[i + 1] == '/')
+                        {
+                            state = ScanState.LineComment;
+                            i++;
+                        }
+                        else if (c == '(')
+                        {
+                            openCount++;
+                        }
+                        else if (c == ')')
+                        {
+                            if (openCount > 0)
+                                openCount--;
+                            else
+                                missingOpen++;
+                        }
+                        break;
+
+                    case ScanState.DoubleQuote:
+                        if (c == '\\' && i + 1 < expression.Length)
+                            i++;
+                        else if (c == '"')
+                            state = ScanState.Normal;
+                        break;
+
+                    case ScanState.Backtick:
+                        if (c == '`')
+                            state = ScanState.Normal;
+                        break;
+
+                    case ScanState.BlockComment:
+                        if (c == '*' && i + 1 < expression.Length && expression[i + 1] == '/')
+                        {
+                            state = ScanState.Normal;
+                            i++;
+                        }
+                        break;
+
+                    case ScanState.LineComment:
+                        if (c == '\n')
+                            state = ScanState.Normal;
+                        break;
+                }
+            }
+
+            if (missingOpen == 0 && openCount == 0)
+                return expression;
+
+            var prefix = missingOpen > 0 ? new string('(', missingOpen) : string.Empty;
+            var suffix = openCount > 0
+                ? (state == ScanState.LineComment ? "\n" : string.Empty) + new string(')', openCount)
+                : string.Empty;
+
+            return prefix + expression + suffix;
         }
 
         private static string PowMatchEvaluator(Match m)
