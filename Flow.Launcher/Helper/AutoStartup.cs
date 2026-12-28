@@ -68,7 +68,18 @@ public class AutoStartup
             // Enable logon task
             if (!logonTaskEnabled)
             {
-                Enable(true);
+                try
+                {
+                    Enable(true);
+                }
+                catch
+                {
+                    // App.AutoStartup marks auto-startup as disabled when
+                    // this throws, so remove the fallback registry entry
+                    // instead of leaving it active behind a disabled setting.
+                    RemoveFallbackEntry(registryEnabled, false);
+                    throw;
+                }
             }
             // Disable registry
             if (registryEnabled)
@@ -81,13 +92,39 @@ public class AutoStartup
             // Enable registry
             if (!registryEnabled)
             {
-                Enable(false);
+                try
+                {
+                    Enable(false);
+                }
+                catch
+                {
+                    RemoveFallbackEntry(logonTaskEnabled, true);
+                    throw;
+                }
             }
             // Disable logon task
             if (logonTaskEnabled)
             {
                 Disable(true);
             }
+        }
+    }
+
+    private static void RemoveFallbackEntry(bool fallbackEnabled, bool fallbackIsLogonTask)
+    {
+        if (!fallbackEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            Disable(fallbackIsLogonTask);
+        }
+        catch (Exception e)
+        {
+            // Keep the original registration failure as the reported error.
+            App.API.LogError(ClassName, $"Failed to remove fallback auto-startup entry: {e}");
         }
     }
 
@@ -281,6 +318,14 @@ public class AutoStartup
         using var taskService = new TaskService();
         try
         {
+            // Deleting an already-absent task is successful cleanup, not a
+            // failure: registry-mode users have no logon task, and treating
+            // that as an error would abort removal of the registry entry.
+            if (taskService.RootFolder.AllTasks.All(t => t.Name != LogonTaskName))
+            {
+                return true;
+            }
+
             taskService.RootFolder.DeleteTask(LogonTaskName);
             return true;
         }
