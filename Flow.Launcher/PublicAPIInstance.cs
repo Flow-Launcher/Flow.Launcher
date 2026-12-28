@@ -188,82 +188,73 @@ namespace Flow.Launcher
                 return;
             }
 
-            var isFile = File.Exists(stringToCopy);
-            if (directCopy && (isFile || Directory.Exists(stringToCopy)))
+            var isFile = directCopy && File.Exists(stringToCopy);
+            var copyAsFileDrop = isFile || (directCopy && Directory.Exists(stringToCopy));
+            var copied = await TryCopyToClipboardAsync(() =>
             {
-                // Sometimes the clipboard is locked and cannot be accessed,
-                // we need to retry a few times before giving up
-                var exception = await RetryActionOnSTAThreadAsync(() =>
-                {
-                    var paths = new StringCollection
-                    {
-                        stringToCopy
-                    };
-
-                    Clipboard.SetFileDropList(paths);
-                });
-
-                if (exception == null)
-                {
-                    if (showDefaultNotification)
-                    {
-                        ShowMsg(
-                            $"{Localize.copy()} {(isFile ? Localize.fileTitle(): Localize.folderTitle())}",
-                            Localize.completedSuccessfully());
-                    }
-                }
+                if (copyAsFileDrop)
+                    Clipboard.SetFileDropList(new StringCollection { stringToCopy });
                 else
-                {
-                    LogException(nameof(PublicAPIInstance), "Failed to copy file/folder to clipboard", exception);
-                    ShowMsgError(Localize.failedToCopy());
-                }
-            }
-            else
-            {
-                // Sometimes the clipboard is locked and cannot be accessed,
-                // we need to retry a few times before giving up
-                var exception = await RetryActionOnSTAThreadAsync(() =>
-                {
-                    // We should use SetText instead of SetDataObject to avoid the clipboard being locked by other applications
                     Clipboard.SetText(stringToCopy);
-                });
+            }, () => copyAsFileDrop
+                ? Clipboard.GetFileDropList() is { Count: 1 } files && files[0] == stringToCopy
+                : Clipboard.GetText() == stringToCopy);
 
-                if (exception == null)
-                {
-                    if (showDefaultNotification)
-                    {
-                        ShowMsg(
-                            $"{Localize.copy()} {Localize.textTitle()}",
-                            Localize.completedSuccessfully());
-                    }
-                }
-                else
-                {
-                    LogException(nameof(PublicAPIInstance), "Failed to copy text to clipboard", exception);
-                    ShowMsgError(Localize.failedToCopy());
-                }
+            if (!copied)
+            {
+                ShowMsgError(Localize.failedToCopy());
+                return;
+            }
+
+            if (showDefaultNotification)
+            {
+                var type = !copyAsFileDrop ? Localize.textTitle() :
+                    isFile ? Localize.fileTitle() : Localize.folderTitle();
+                ShowMsg($"{Localize.copy()} {type}", Localize.completedSuccessfully());
             }
         }
 
-        private static async Task<Exception> RetryActionOnSTAThreadAsync(Action action, int retryCount = 6, int retryDelay = 150)
+        internal static async Task<bool> TryCopyToClipboardAsync(Action copy, Func<bool> matchesClipboard, int retryDelay = 150)
         {
-            for (var i = 0; i < retryCount; i++)
+            const int clipboardCannotOpen = unchecked((int)0x800401D0);
+            const int maxAttempts = 6;
+            for (var attempt = 1; ; attempt++)
             {
                 try
                 {
-                    await Win32Helper.StartSTATaskAsync(action).ConfigureAwait(false);
-                    break;
+                    await Win32Helper.StartSTATaskAsync(copy).ConfigureAwait(false);
+                    return true;
                 }
                 catch (Exception e)
                 {
-                    if (i == retryCount - 1)
+                    var clipboardBusy = e.HResult == clipboardCannotOpen;
+                    if (clipboardBusy || attempt < maxAttempts)
+                        await Task.Delay(retryDelay).ConfigureAwait(false);
+
+                    // WPF can fail in Flush after publishing the data. Check from a fresh STA
+                    // before overwriting a clipboard that already contains the requested value.
+                    if (clipboardBusy)
                     {
-                        return e;
+                        try
+                        {
+                            if (await Win32Helper.StartSTATaskAsync(matchesClipboard).ConfigureAwait(false))
+                                return true;
+                        }
+                        catch (Exception readError)
+                        {
+                            // Verification is best effort. Preserve the original write error.
+                            Log.Debug(ClassName, $"Clipboard verification failed: 0x{readError.HResult:X8}");
+                        }
                     }
-                    await Task.Delay(retryDelay);
+
+                    if (attempt == maxAttempts)
+                    {
+                        // Log.Exception rethrows in debug builds.
+                        Log.Error(ClassName, $"Failed to copy to clipboard after {attempt} attempts: {e}");
+                        return false;
+                    }
                 }
             }
-            return null;
         }
 
         public void StartLoadingBar() => _mainVM.ProgressBarVisibility = Visibility.Visible;
