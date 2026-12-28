@@ -180,14 +180,19 @@ public class AutoStartup
 
     public static void ChangeToViaLogonTask()
     {
-        Disable(false);
+        // Register the replacement first: if it fails, the existing
+        // registry entry is still in place and auto-startup keeps
+        // working instead of being lost in the migration.
         Enable(true);
+        Disable(false);
     }
 
     public static void ChangeToViaRegistry()
     {
-        Disable(true);
+        // Same as above: only remove the logon task once the registry
+        // entry has been registered successfully.
         Enable(false);
+        Disable(true);
     }
 
     private static void Disable(bool logonTask)
@@ -196,7 +201,11 @@ public class AutoStartup
         {
             if (logonTask)
             {
-                UnscheduleLogonTask();
+                if (!UnscheduleLogonTask())
+                {
+                    throw new InvalidOperationException(
+                        "Failed to remove the auto-startup logon task.");
+                }
             }
             else
             {
@@ -216,7 +225,15 @@ public class AutoStartup
         {
             if (logonTask)
             {
-                ScheduleLogonTask();
+                // ScheduleLogonTask reports failure by returning false
+                // instead of throwing; surface it so callers do not
+                // remove the other startup entry (or report success)
+                // when nothing was actually registered.
+                if (!ScheduleLogonTask())
+                {
+                    throw new InvalidOperationException(
+                        "Failed to register the auto-startup logon task.");
+                }
             }
             else
             {
