@@ -1059,7 +1059,7 @@ namespace Flow.Launcher.ViewModel
                 var converter = new KeyGestureConverter();
                 var key = (KeyGesture)converter.ConvertFromString(hotkey);
             }
-            catch (Exception e) when (e is NotSupportedException || e is InvalidEnumArgumentException)
+            catch (Exception e) when (e is NotSupportedException || e is ArgumentException)
             {
                 return defaultHotkey;
             }

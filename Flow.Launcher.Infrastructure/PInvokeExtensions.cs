@@ -9,10 +9,10 @@ internal static partial class PInvoke
     // SetWindowLong
     // Edited from: https://github.com/files-community/Files
 
-    [DllImport("User32", EntryPoint = "SetWindowLongW", ExactSpelling = true)]
+    [DllImport("User32", EntryPoint = "SetWindowLongW", ExactSpelling = true, SetLastError = true)]
     private static extern int _SetWindowLong(HWND hWnd, int nIndex, int dwNewLong);
 
-    [DllImport("User32", EntryPoint = "SetWindowLongPtrW", ExactSpelling = true)]
+    [DllImport("User32", EntryPoint = "SetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern nint _SetWindowLongPtr(HWND hWnd, int nIndex, nint dwNewLong);
 
     // NOTE:
@@ -27,10 +27,10 @@ internal static partial class PInvoke
 
     // GetWindowLong
 
-    [DllImport("User32", EntryPoint = "GetWindowLongW", ExactSpelling = true)]
+    [DllImport("User32", EntryPoint = "GetWindowLongW", ExactSpelling = true, SetLastError = true)]
     private static extern int _GetWindowLong(HWND hWnd, int nIndex);
 
-    [DllImport("User32", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true)]
+    [DllImport("User32", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern nint _GetWindowLongPtr(HWND hWnd, int nIndex);
 
     // NOTE:

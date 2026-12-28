@@ -174,12 +174,26 @@ public partial class SettingsPaneAboutViewModel : BaseModel
             default:
                 var ex = new ArgumentException($"Invalid button type: {buttonType}", nameof(buttonType));
                 App.API.LogException(ClassName, "Invalid button type passed for Test MessageBox", ex);
-                App.API.ShowMsg($"Invalid button type: {buttonType}");
+                App.API.ShowMsg(Localize.devtoolsMessageBoxInvalidButtonType(buttonType));
                 return;
         }
 
         var result = MessageBoxEx.Show(Localize.devtoolsMessageBoxTestMessage(), caption, button, icon);
-        App.API.ShowMsg($"{buttonType} result: {result}");
+        var resultText = GetMessageBoxResultText(result);
+        App.API.ShowMsg(Localize.devtoolsMessageBoxResult(caption, resultText));
+    }
+
+    private static string GetMessageBoxResultText(MessageBoxResult result)
+    {
+        return result switch
+        {
+            MessageBoxResult.OK => Localize.commonOK(),
+            MessageBoxResult.Cancel => Localize.commonCancel(),
+            MessageBoxResult.Yes => Localize.commonYes(),
+            MessageBoxResult.No => Localize.commonNo(),
+            MessageBoxResult.None => Localize.none(),
+            _ => result.ToString()
+        };
     }
 
     [RelayCommand]
@@ -374,20 +388,23 @@ public partial class SettingsPaneAboutViewModel : BaseModel
         return GetCacheDir().EnumerateFiles("*", SearchOption.AllDirectories).ToList();
     }
 
-    private static string BytesToReadableString(long bytes)
+    internal static string BytesToReadableString(long bytes)
     {
         const int scale = 1024;
-        string[] orders = { "GB", "MB", "KB", "B" };
-        long max = (long)Math.Pow(scale, orders.Length - 1);
+        string[] orders = { "B", "KB", "MB", "GB" };
+        var orderIndex = 0;
+        long max = 1;
 
-        foreach (string order in orders)
+        if (bytes <= 0) return "0 B";
+
+        while (orderIndex < orders.Length - 1 &&
+               decimal.Round(decimal.Divide(bytes, max), 2) >= scale)
         {
-            if (bytes > max) return $"{decimal.Divide(bytes, max):##.##} {order}";
-
-            max /= scale;
+            max *= scale;
+            orderIndex++;
         }
 
-        return "0 B";
+        return $"{decimal.Divide(bytes, max):##.##} {orders[orderIndex]}";
     }
     
     public string SettingWindowFont
