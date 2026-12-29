@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Flow.Launcher.Infrastructure.UserSettings;
 using Flow.Launcher.Plugin;
 
@@ -24,6 +25,7 @@ namespace Flow.Launcher.ViewModel
         private readonly object _collectionLock = new();
         private readonly Settings _settings;
         private readonly MainViewModel _mainVM;
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
         private int MaxResults => _settings?.MaxResultsToShow ?? 6;
 
         public ResultsViewModel()
@@ -206,12 +208,31 @@ namespace Flow.Launcher.ViewModel
 
         private void UpdateResults(List<ResultViewModel> newResults, bool reselect = true, CancellationToken token = default)
         {
+            if (!reselect && !_dispatcher.CheckAccess())
+            {
+                // The list box handles changes from other threads later. It then selects the first result
+                // and overwrites our selection, so update the results and the selection together on its thread.
+                try
+                {
+                    if (!_dispatcher.HasShutdownStarted)
+                        _dispatcher.Invoke(() => UpdateResults(newResults, false, token));
+                }
+                catch (OperationCanceledException) when (_dispatcher.HasShutdownStarted)
+                {
+                    // The app is closing, so the update is not needed anymore
+                }
+                return;
+            }
+
             lock (_collectionLock)
             {
+                var previousItem = SelectedItem;
+                var previousIndex = SelectedIndex;
+
                 // update UI in one run, so it can avoid UI flickering
                 Results.Update(newResults, token);
-                if (reselect && Results.Any())
-                    SelectedItem = Results[0];
+                if (Results.Any())
+                    SelectedItem = Results[reselect ? 0 : FindPreviousSelection(previousItem, previousIndex)];
 
                 if (token.IsCancellationRequested)
                     return;
@@ -233,6 +254,29 @@ namespace Flow.Launcher.ViewModel
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// Find the previously selected result in the updated results.
+        /// Fall back to its previous position if it is no longer there.
+        /// </summary>
+        private int FindPreviousSelection(ResultViewModel previousItem, int previousIndex)
+        {
+            if (previousItem?.Result != null)
+            {
+                // Results of other plugins are kept as they are, but updated ones are new objects
+                var previous = previousItem.Result;
+                var index = Results.IndexOf(previousItem);
+                // Another result without a key can have the old title, so look for the same key first
+                if (index < 0 && !string.IsNullOrEmpty(previous.RecordKey))
+                    index = Results.FindIndex(r => r.Result?.RecordKey == previous.RecordKey && r.Result.PluginID == previous.PluginID);
+                if (index < 0)
+                    index = Results.FindIndex(r => r.Result != null && MainViewModel.ResultEqual(r.Result, previous));
+                if (index >= 0)
+                    return index;
+            }
+
+            return Math.Clamp(previousIndex, 0, Results.Count - 1);
         }
 
         private List<ResultViewModel> NewResults(List<Result> newRawResults, string resultId)

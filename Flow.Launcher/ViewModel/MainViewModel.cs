@@ -239,6 +239,8 @@ namespace Flow.Launcher.ViewModel
                             if (queue.TryGetValue(item.ID, out var existingItem))
                             {
                                 item.ShouldClearExistingResults = shouldClearExistingResults || existingItem.ShouldClearExistingResults;
+                                // Do not lose the first selection of a query when a later update wants to keep the selection
+                                item.KeepReSelectRequests(existingItem);
                             }
                             else
                             {
@@ -308,7 +310,7 @@ namespace Flow.Launcher.ViewModel
                 App.API.LogDebug(ClassName, $"Update results for plugin <{pair.Metadata.Name}>");
 
                 if (!_resultsUpdateChannelWriter.TryWrite(new ResultsForUpdate(resultsCopy, pair.Metadata, e.Query,
-                    token)))
+                    token, e.ReSelectFirstResult)))
                 {
                     App.API.LogError(ClassName, "Unable to add item to Result Update Queue");
                 }
@@ -488,7 +490,7 @@ namespace Flow.Launcher.ViewModel
             _selectionBeforeContextMenu = null;
         }
 
-        private static bool ResultEqual(Result result1, Result result2)
+        internal static bool ResultEqual(Result result1, Result result2)
         {
             if (string.IsNullOrEmpty(result1.RecordKey) || string.IsNullOrEmpty(result2.RecordKey))
             {
@@ -2530,8 +2532,9 @@ namespace Flow.Launcher.ViewModel
                 }
             }
 
-            // it should be the same for all results
-            bool reSelect = resultsForUpdates.First().ReSelectFirstResult;
+            // Results of a query and updates from plugins can be in the same batch,
+            // so only keep the selection if all of them want to keep it. A canceled query has no say
+            var reSelect = resultsForUpdates.Any(r => r.ShouldReSelectFirstResult);
 
             Results.AddResults(resultsForUpdates, token, reSelect);
         }

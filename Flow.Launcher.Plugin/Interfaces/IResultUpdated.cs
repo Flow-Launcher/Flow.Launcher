@@ -41,5 +41,11 @@ namespace Flow.Launcher.Plugin
         /// Token that can be used to cancel the update
         /// </summary>
         public CancellationToken Token { get; init; }
+
+        /// <summary>
+        /// Select the first result after the update if true; keep the current selection if false. Default is true.
+        /// To keep the selection on a result whose Title or SubTitle changes, set its <see cref="Result.RecordKey"/>.
+        /// </summary>
+        public bool ReSelectFirstResult { get; init; } = true;
     }
 }
