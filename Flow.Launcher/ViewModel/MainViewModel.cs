@@ -987,6 +987,10 @@ namespace Flow.Launcher.ViewModel
         // because it is more accurate and reliable representation than using Visibility as a condition check
         public bool MainWindowVisibilityStatus { get; set; } = true;
 
+        private volatile bool _mainWindowClosed;
+
+        internal void MarkMainWindowClosed() => _mainWindowClosed = true;
+
         public event VisibilityChangedEventHandler VisibilityChanged;
         public event ActualApplicationThemeChangedEventHandler ActualApplicationThemeChanged;
 
@@ -2092,6 +2096,16 @@ namespace Flow.Launcher.ViewModel
 
         public void ToggleFlowLauncher()
         {
+            if (_mainWindowClosed)
+            {
+                if (MainWindowVisibilityStatus)
+                {
+                    // Still restore anything the visible window changed.
+                    Hide();
+                }
+                return;
+            }
+
             if (!MainWindowVisibilityStatus)
             {
                 Show();
@@ -2323,13 +2337,20 @@ namespace Flow.Launcher.ViewModel
             // When application is exiting, we should not show the main window
             if (App.LoadingOrExiting) return;
 
-            // When application is exiting, the Application.Current will be null
-            Application.Current?.Dispatcher.Invoke(() =>
+            // The main window may have been closed while the process kept running.
+            // Its Visibility binding throws InvalidOperationException after close.
+            if (_mainWindowClosed) return;
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            var shown = false;
+            dispatcher.Invoke(() =>
             {
-                // When application is exiting, the Application.Current will be null
+                // The window may have closed while this delegate was queued.
+                if (_mainWindowClosed) return;
                 if (Application.Current?.MainWindow is MainWindow mainWindow)
                 {
-                    // 📌 Remove DWM Cloak (Make the window visible normally)
+                    // Remove DWM Cloak (Make the window visible normally)
                     Win32Helper.DWMSetCloakForWindow(mainWindow, false);
 
                     // Set clock and search icon opacity
@@ -2348,12 +2369,15 @@ namespace Flow.Launcher.ViewModel
                         SearchIconVisibility = Visibility.Visible;
                     }
                 }
-            }, DispatcherPriority.Render);
 
-            // Update WPF properties
-            MainWindowVisibility = Visibility.Visible;
-            MainWindowVisibilityStatus = true;
-            VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = true });
+                // Keep the closed-window check and visibility updates in the
+                // same dispatcher operation as the window work above.
+                MainWindowVisibility = Visibility.Visible;
+                MainWindowVisibilityStatus = true;
+                VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = true });
+                shown = true;
+            }, DispatcherPriority.Render);
+            if (!shown) return;
 
             // Switch keyboard layout
             if (StartWithEnglishMode)
@@ -2380,55 +2404,65 @@ namespace Flow.Launcher.ViewModel
                     await CloseExternalPreviewAsync();
                 }
 
-                BackToQueryResults();
-
-                switch (Settings.LastQueryMode)
+                if (!_mainWindowClosed)
                 {
-                    case LastQueryMode.Empty:
-                        await ChangeQueryTextAsync(string.Empty);
-                        break;
-                    case LastQueryMode.Preserved:
-                    case LastQueryMode.Selected:
-                        LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
-                        break;
-                    case LastQueryMode.ActionKeywordPreserved:
-                    case LastQueryMode.ActionKeywordSelected:
-                        var newQuery = _lastQuery.ActionKeyword;
+                    BackToQueryResults();
 
-                        if (!string.IsNullOrEmpty(newQuery))
-                            newQuery += " ";
-                        await ChangeQueryTextAsync(newQuery);
+                    switch (Settings.LastQueryMode)
+                    {
+                        case LastQueryMode.Empty:
+                            await ChangeQueryTextAsync(string.Empty);
+                            break;
+                        case LastQueryMode.Preserved:
+                        case LastQueryMode.Selected:
+                            LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
+                            break;
+                        case LastQueryMode.ActionKeywordPreserved:
+                        case LastQueryMode.ActionKeywordSelected:
+                            var newQuery = _lastQuery.ActionKeyword;
 
-                        if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
-                            LastQuerySelected = false;
-                        break;
+                            if (!string.IsNullOrEmpty(newQuery))
+                                newQuery += " ";
+                            await ChangeQueryTextAsync(newQuery);
+
+                            if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
+                                LastQuerySelected = false;
+                            break;
+                    }
                 }
             }
 
-            // When application is exiting, the Application.Current will be null
-            Application.Current?.Dispatcher.Invoke(() =>
+            if (!_mainWindowClosed)
             {
                 // When application is exiting, the Application.Current will be null
-                if (Application.Current?.MainWindow is MainWindow mainWindow)
+                Application.Current?.Dispatcher.Invoke(() =>
                 {
-                    // Set clock and search icon opacity
-                    var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
-                    ClockPanelOpacity = opacity;
-                    SearchIconOpacity = opacity;
+                    // The window may have closed while this delegate was queued.
+                    if (_mainWindowClosed) return;
+                    // When application is exiting, the Application.Current will be null
+                    if (Application.Current?.MainWindow is MainWindow mainWindow)
+                    {
+                        // Set clock and search icon opacity
+                        var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
+                        ClockPanelOpacity = opacity;
+                        SearchIconOpacity = opacity;
 
-                    // Set clock and search icon visibility
-                    ClockPanelVisibility = Visibility.Hidden;
-                    SearchIconVisibility = Visibility.Hidden;
+                        // Set clock and search icon visibility
+                        ClockPanelVisibility = Visibility.Hidden;
+                        SearchIconVisibility = Visibility.Hidden;
 
-                    // Force UI update
-                    mainWindow.ClockPanel.UpdateLayout();
-                    mainWindow.SearchIcon.UpdateLayout();
+                        // Force UI update
+                        mainWindow.ClockPanel.UpdateLayout();
+                        mainWindow.SearchIcon.UpdateLayout();
 
-                    // 📌 Apply DWM Cloak (Completely hide the window)
-                    Win32Helper.DWMSetCloakForWindow(mainWindow, true);
-                }
-            }, DispatcherPriority.Render);
+                        // Apply DWM Cloak (Completely hide the window)
+                        Win32Helper.DWMSetCloakForWindow(mainWindow, true);
+                    }
+                }, DispatcherPriority.Render);
+            }
 
+            // Non-window cleanup still has to run if the window closed during
+            // the query reset or mask update above.
             // Switch keyboard layout
             if (StartWithEnglishMode)
             {
@@ -2444,10 +2478,16 @@ namespace Flow.Launcher.ViewModel
 
             // Delay for a while to make sure clock will not flicker
             await Task.Delay(50);
+            FinishHiddenState();
+        }
 
-            // Update WPF properties
+        private void FinishHiddenState()
+        {
             MainWindowVisibilityStatus = false;
-            MainWindowVisibility = Visibility.Collapsed;
+            if (!_mainWindowClosed)
+            {
+                MainWindowVisibility = Visibility.Collapsed;
+            }
             VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = false });
         }
 
