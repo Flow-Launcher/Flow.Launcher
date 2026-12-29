@@ -40,6 +40,13 @@ namespace Flow.Launcher.Plugin
         public string SubTitle { get; set; } = string.Empty;
 
         /// <summary>
+        /// Optional subtitle override for the result list only. Keep <see cref="SubTitle"/>
+        /// stable for history, pinned results and Shift autocomplete.
+        /// </summary>
+        [JsonIgnore]
+        public string DisplaySubTitle { get; set; }
+
+        /// <summary>
         /// This holds the action keyword that triggered the result.
         /// If result is triggered by global keyword: *, this should be empty.
         /// </summary>
@@ -352,6 +359,7 @@ namespace Flow.Launcher.Plugin
             {
                 Title = Title,
                 SubTitle = SubTitle,
+                DisplaySubTitle = DisplaySubTitle,
                 ActionKeywordAssigned = ActionKeywordAssigned,
                 CopyText = CopyText,
                 AutoCompleteText = AutoCompleteText,

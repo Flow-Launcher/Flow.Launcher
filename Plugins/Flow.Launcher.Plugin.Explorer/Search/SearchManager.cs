@@ -53,6 +53,14 @@ namespace Flow.Launcher.Plugin.Explorer.Search
             }
         }
 
+        internal async Task<List<Result>> SearchAsync(Query query, CancellationToken token)
+        {
+            var results = await SearchCoreAsync(query, token).ConfigureAwait(false);
+
+            ResultManager.ApplyPathDisplay(results, Settings);
+            return results;
+        }
+
         /// <summary>
         /// Results for the different types of searches as follows: 
         /// 1. Search, only include results from:
@@ -76,7 +84,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search
         ///   - Files
         ///   - Quick Access Links
         /// </summary>
-        internal async Task<List<Result>> SearchAsync(Query query, CancellationToken token)
+        private async Task<List<Result>> SearchCoreAsync(Query query, CancellationToken token)
         {
             var results = new HashSet<Result>(PathEqualityComparator.Instance);
 
