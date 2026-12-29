@@ -1,17 +1,69 @@
 name: Assign PR to creator
 
-on:
-  pull_request_target:
-    types: [opened]
-    branches-ignore:
-      - l10n_dev
+# Runs after Pull Request (collect) with a write token. No pull request code is
+# checked out or run; the artifact is only used after validating it against the
+# workflow run and the pull request's current head.
 
-permissions:
-  pull-requests: write
+on:
+  workflow_run:
+    workflows: ["Pull Request (collect)"]
+    types: [completed]
+
+permissions: {}
 
 jobs:
   automation:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
     steps:
-    - name: Assign PR to creator
-      uses: toshimaru/auto-author-assign@v3.1.1
+      - name: Checkout validation action
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/validate-workflow-run-pr
+
+      - name: Download PR number
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: ${{ runner.temp }}/pr-number
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate PR number
+        id: pr
+        uses: ./.github/actions/validate-workflow-run-pr
+        with:
+          artifact-path: ${{ runner.temp }}/pr-number/pr-number.txt
+          repository: ${{ github.repository }}
+          run-head-sha: ${{ github.event.workflow_run.head_sha }}
+          run-head-repo: ${{ github.event.workflow_run.head_repository.full_name }}
+          run-head-branch: ${{ github.event.workflow_run.head_branch }}
+          run-pull-requests: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assign PR to creator
+        if: steps.pr.outputs.number != '' && steps.pr.outputs.base_ref != 'l10n_dev'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          read -r AUTHOR AUTHOR_TYPE ASSIGNEES_COUNT < <(
+            gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.user.login, .user.type, (.assignees | length)] | @tsv'
+          )
+          if [ "$ASSIGNEES_COUNT" -gt 0 ]; then
+            echo "PR #$PR_NUMBER is already assigned, skipping"
+            exit 0
+          fi
+          if [ "$AUTHOR_TYPE" = "Bot" ]; then
+            echo "PR #$PR_NUMBER author @$AUTHOR is a bot, skipping"
+            exit 0
+          fi
+
+          gh api --method POST "repos/$REPO/issues/$PR_NUMBER/assignees" -f "assignees[]=$AUTHOR" --silent
+          echo "Assigned @$AUTHOR to PR #$PR_NUMBER"
