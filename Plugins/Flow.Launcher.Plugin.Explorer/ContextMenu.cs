@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -246,17 +247,19 @@ namespace Flow.Launcher.Plugin.Explorer
                         SubTitle = Localize.plugin_explorer_runasdifferentuser_subtitle(),
                         Action = (context) =>
                         {
-                            try
+                            _ = Task.Run(() =>
                             {
-                                _ = Task.Run(() => ShellCommand.RunAsDifferentUser(record.FullPath.SetProcessStartInfo()));
-                            }
-                            catch (FileNotFoundException e)
-                            {
-                                Context.API.ShowMsgError(
-                                    Localize.plugin_explorer_plugin_name(),
-                                    Localize.plugin_explorer_file_not_found(e.Message));
-                                return false;
-                            }
+                                try
+                                {
+                                    ShellCommand.RunAsDifferentUser(record.FullPath.SetProcessStartInfo());
+                                }
+                                catch (Win32Exception e) when (e.NativeErrorCode is 2 or 3)
+                                {
+                                    Context.API.ShowMsgError(
+                                        Localize.plugin_explorer_plugin_name(),
+                                        Localize.plugin_explorer_file_not_found(e.Message));
+                                }
+                            });
 
                             return true;
                         },
