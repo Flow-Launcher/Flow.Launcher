@@ -78,6 +78,13 @@ namespace Flow.Launcher.Plugin.Program
 
         private static readonly string WindowsAppPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
 
+        private static T[] Snapshot<T>(ICollection<T> source)
+        {
+            var snapshot = new T[source.Count];
+            source.CopyTo(snapshot, 0);
+            return snapshot;
+        }
+
         public async Task<List<Result>> QueryAsync(Query query, CancellationToken token)
         {
             try
@@ -102,13 +109,13 @@ namespace Flow.Launcher.Plugin.Program
                         }
 
                         // Preparing UWP programs
-                        List<UWPApp> uwps;
+                        UWPApp[] uwps;
                         bool uwpsLockAcquired = false;
                         try
                         {
                             await _uwpsLock.WaitAsync(token);
                             uwpsLockAcquired = true;
-                            uwps = [.. _uwps];
+                            uwps = Snapshot(_uwps);
                         }
                         finally
                         {
@@ -118,7 +125,8 @@ namespace Flow.Launcher.Plugin.Program
 
                         // Start querying programs
                         // Collect all UWP Windows app directories
-                        var uwpsDirectories = _settings.HideDuplicatedWindowsApp ? _uwps
+                        var uwpsDirectories = _settings.HideDuplicatedWindowsApp ? uwps
+                            .Where(uwp => uwp.Enabled) // Disabled UWP apps should not suppress Win32 duplicates
                             .Where(uwp => !string.IsNullOrEmpty(uwp.Location)) // Exclude invalid paths
                             .Where(uwp => uwp.Location.StartsWith(WindowsAppPath, StringComparison.OrdinalIgnoreCase)) // Keep system apps
                             .Select(uwp => uwp.Location.TrimEnd('\\')) // Remove trailing slash
