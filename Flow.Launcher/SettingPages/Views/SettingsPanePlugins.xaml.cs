@@ -31,7 +31,8 @@ public partial class SettingsPanePlugins
         {
             InitializeComponent();
         }
-        _viewModel.PropertyChanged += ViewModel_PropertyChanged;
+        // Closing the window can skip OnNavigatingFrom while WPF still caches the collection view.
+        PropertyChangedEventManager.AddHandler(_viewModel, ViewModel_PropertyChanged, nameof(SettingsPanePluginsViewModel.FilterText));
         _ = _viewModel.CheckForUpdatesSilentlyAsync();
         base.OnNavigatedTo(e);
     }
@@ -46,15 +47,12 @@ public partial class SettingsPanePlugins
 
     private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SettingsPanePluginsViewModel.FilterText))
-        {
-            ((CollectionViewSource)FindResource("PluginCollectionView")).View.Refresh();
-        }
+        ((CollectionViewSource)FindResource("PluginCollectionView")).View.Refresh();
     }
 
     protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
     {
-        _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        PropertyChangedEventManager.RemoveHandler(_viewModel, ViewModel_PropertyChanged, nameof(SettingsPanePluginsViewModel.FilterText));
         base.OnNavigatingFrom(e);
     }
 

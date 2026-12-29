@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,12 +32,15 @@ namespace Flow.Launcher.ViewModel
             init
             {
                 _pluginPair = value;
-                value.Metadata.PropertyChanged += (_, args) =>
-                {
-                    if (args.PropertyName == nameof(PluginPair.Metadata.AvgQueryTime))
-                        OnPropertyChanged(nameof(QueryTime));
-                };
+                // Metadata lives for the whole session, but each Settings visit creates new rows.
+                PropertyChangedEventManager.AddHandler(value.Metadata, OnQueryTimeChanged, nameof(PluginMetadata.AvgQueryTime));
             }
+        }
+
+        private void OnQueryTimeChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            OnPropertyChanged(nameof(QueryTime));
+            OnPropertyChanged(nameof(InitAndQueryTime));
         }
 
         private async Task LoadIconAsync()
