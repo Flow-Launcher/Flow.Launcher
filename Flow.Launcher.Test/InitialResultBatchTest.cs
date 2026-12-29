@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Flow.Launcher.Infrastructure.UserSettings;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.ViewModel;
+using Moq;
 using NUnit.Framework;
 
 namespace Flow.Launcher.Test;
@@ -64,11 +65,31 @@ public class InitialResultBatchTest
         var previous = Queue(channel, new InitialResultBatch(2), false, source.Token);
         var current = Queue(channel, new InitialResultBatch(2), false);
 
-        var waiting = previous.InitialBatch.WaitAsync(Timeout.Infinite, source.Token);
+        var waiting = previous.InitialBatch.WaitAsync(30000, source.Token);
         await source.CancelAsync();
         await waiting.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(previous.InitialBatch.IsReady, Is.False);
         Assert.That(current.InitialBatch.IsReady, Is.False);
+    }
+
+    [Test]
+    public void ABackloggedReaderDoesNotRestartTheBatchDelay()
+    {
+        var timestamp = 0L;
+        var clock = new Mock<TimeProvider>();
+        clock.SetupGet(c => c.TimestampFrequency).Returns(1000);
+        clock.Setup(c => c.GetTimestamp()).Returns(() => timestamp);
+        var batch = new InitialResultBatch(3, clock.Object);
+        var channel = Channel.CreateUnbounded<ResultsForUpdate>();
+
+        var first = Queue(channel, batch, false);
+        timestamp = 15;
+        var second = Queue(channel, batch, false);
+        timestamp = 20;
+
+        Assert.That(first.WaitForBatchAsync().IsCompletedSuccessfully, Is.True);
+        Assert.That(second.WaitForBatchAsync().IsCompletedSuccessfully, Is.True);
+        Assert.That(batch.IsReady, Is.False);
     }
 
     [TestCase("other", false, false, false)]

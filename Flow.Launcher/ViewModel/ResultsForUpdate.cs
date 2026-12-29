@@ -1,4 +1,5 @@
 ﻿using Flow.Launcher.Plugin;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Channels;
@@ -29,16 +30,28 @@ namespace Flow.Launcher.ViewModel
         public string ID { get; } = Metadata.ID;
     }
 
-    internal sealed class InitialResultBatch(int pluginCount)
+    internal sealed class InitialResultBatch(int pluginCount, TimeProvider timeProvider = null)
     {
         private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
+        private long _firstReply = long.MinValue;
         private int _remaining = pluginCount;
 
         internal bool IsReady => _ready.Task.IsCompleted;
 
         internal Task WaitAsync(int timeoutMs, CancellationToken token)
         {
-            return IsReady ? Task.CompletedTask : Task.WhenAny(_ready.Task, Task.Delay(timeoutMs, token));
+            if (IsReady)
+                return Task.CompletedTask;
+
+            var start = Volatile.Read(ref _firstReply);
+            var remaining = TimeSpan.FromMilliseconds(timeoutMs);
+            if (start != long.MinValue)
+                remaining -= _clock.GetElapsedTime(start);
+
+            return remaining <= TimeSpan.Zero
+                ? Task.CompletedTask
+                : Task.WhenAny(_ready.Task, Task.Delay(remaining, token));
         }
 
         internal bool TryWrite(ChannelWriter<ResultsForUpdate> writer, ResultsForUpdate update)
@@ -46,9 +59,11 @@ namespace Flow.Launcher.ViewModel
             if (!IsReady)
                 update = update with { InitialBatch = this };
 
+            var timestamp = _clock.GetTimestamp();
             if (!writer.TryWrite(update))
                 return false;
 
+            Interlocked.CompareExchange(ref _firstReply, timestamp, long.MinValue);
             if (update.Results.Count > 0 || Interlocked.Decrement(ref _remaining) == 0)
                 _ready.TrySetResult();
 
