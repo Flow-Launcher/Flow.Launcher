@@ -55,6 +55,8 @@ namespace Flow.Launcher
 
         private readonly object _saveSettingsLock = new();
 
+        private static readonly TimeSpan RestartExitTimeout = TimeSpan.FromSeconds(5);
+
         #region Constructor
 
         public PublicAPIInstance(Settings settings, MainViewModel mainVM)
@@ -74,20 +76,31 @@ namespace Flow.Launcher
             _mainVM.ChangeQueryText(query, requery);
         }
 
-        public void RestartApp()
+        public void RestartApp() => Application.Current.Dispatcher.Invoke(() =>
         {
-            _mainVM.Hide();
+            // A restart or an exit is already in progress
+            if (App.LoadingOrExiting) return;
 
-            // We must manually save
-            // UpdateManager.RestartApp() will call Environment.Exit(0)
-            // which will cause ungraceful exit
-            SaveAppAllSettings();
+            _mainVM.Hide();
 
             // Restart requires Squirrel's Update.exe to be present in the parent folder, 
             // it is only published from the project's release pipeline. When debugging without it,
-            // the project may not restart or just terminates. This is expected.
-            UpdateManager.RestartApp(Constant.ApplicationFileName);
-        }
+            // this throws and the app keeps running. This is expected.
+            // Update.exe waits for this process to exit and then starts the app again
+            Task.Run(() => UpdateManager.RestartAppWhenExited(Constant.ApplicationFileName)).GetAwaiter().GetResult();
+
+            // A plugin that never finishes its cleanup must not be able to block the restart
+            _ = Task.Delay(RestartExitTimeout).ContinueWith(_ =>
+            {
+                Log.Warn(ClassName, "Flow Launcher did not exit in time, restarting anyway");
+                NLog.LogManager.Flush();
+                // Environment.Exit would wait for the UI thread, which the plugin may be blocking
+                Process.GetCurrentProcess().Kill();
+            }, TaskScheduler.Default);
+
+            // Exit the normal way, which saves settings and disposes plugins
+            Application.Current.MainWindow.Close();
+        });
 
         public void ShowMainWindow() => _mainVM.Show();
 
