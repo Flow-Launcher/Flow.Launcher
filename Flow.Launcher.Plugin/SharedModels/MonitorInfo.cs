@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Windows.Win32;
@@ -35,7 +37,7 @@ public class MonitorInfo
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
         if (!ok)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new InvalidOperationException("Failed to enumerate display monitors.");
         }
         return list;
     }
@@ -61,9 +63,10 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        // The callback stops the enumeration once the monitor is found, which also returns false
+        if (!ok && nearestMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new InvalidOperationException("Failed to enumerate display monitors.");
         }
         return nearestMonitorInfo;
     }
@@ -88,9 +91,10 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        // The callback stops the enumeration once the monitor is found, which also returns false
+        if (!ok && primaryMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new InvalidOperationException("Failed to enumerate display monitors.");
         }
         return primaryMonitorInfo;
     }
@@ -103,7 +107,7 @@ public class MonitorInfo
     {
         if (!PInvoke.GetCursorPos(out var pt))
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         var cursorMonitor = PInvoke.MonitorFromPoint(pt, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
         MonitorInfo cursorMonitorInfo = null;
@@ -119,9 +123,10 @@ public class MonitorInfo
         var dwData = new LPARAM();
         var hdc = new HDC();
         bool ok = PInvoke.EnumDisplayMonitors(hdc, null, callback, dwData);
-        if (!ok)
+        // The callback stops the enumeration once the monitor is found, which also returns false
+        if (!ok && cursorMonitorInfo is null)
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetLastWin32Error());
+            throw new InvalidOperationException("Failed to enumerate display monitors.");
         }
         return cursorMonitorInfo;
     }
