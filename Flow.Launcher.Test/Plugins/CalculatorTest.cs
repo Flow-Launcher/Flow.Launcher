@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -50,6 +50,7 @@ namespace Flow.Launcher.Test.Plugins
         [SetUp]
         public void SetUp()
         {
+            _settings.AutoCloseParentheses = false;
             SetHistory(new History());
         }
 
@@ -229,6 +230,59 @@ namespace Flow.Launcher.Test.Plugins
             _settings.DecimalSeparator = DecimalSeparator.Dot;
 
             ClassicAssert.AreEqual(GetCalculationResult(expression), result);
+        }
+
+        // Auto-close parentheses (enabled)
+        [TestCase(@"8+2)/(2+3", "2")]
+        [TestCase(@"(2+3", "5")]
+        [TestCase(@"((2+3)*4", "20")]
+        [TestCase(@"2*(3+4", "14")]
+        [TestCase(@"2+3)*4", "20")]
+        [TestCase(@"1+2)*3)+4", "13")]
+        [TestCase(@"sqrt(16", "4")]
+        [TestCase(@"pow(2, 3", "8")]
+        [TestCase(@"pow(sqrt(4), 3", "8")]
+        [TestCase(@"log(100", "2")]
+        [TestCase(@"ln(e", "1")]
+        // Already balanced expressions remain unchanged
+        [TestCase(@"(1+2)*3", "9")]
+        [TestCase(@"((1*1)+(2*2)+(3*3))/6", "2.3333333333")]
+        // Delimiters (strings, backticks, comments) should not interfere with paren counting
+        [TestCase(@"length(""("")", "1")]
+        [TestCase(@"length("")"")", "1")]
+        [TestCase(@"length(""\"""")", "1")]
+        [TestCase(@"length(`""`)", "1")]
+        [TestCase(@"length(`(`)", "1")]
+        [TestCase(@"length(""(""" , "1")]
+        [TestCase(@"length(""pow(2,3""", "7")]
+        [TestCase(@"length(@""\"")", "1")]
+        [TestCase(@"length(@""""""("")", "2")]
+        [TestCase(@"(2+3 /* ) */", "5")]
+        [TestCase(@"pow(2,3 /* ) */", "8")]
+        [TestCase(@"log(100 /* ) */", "2")]
+        [TestCase(@"pow(2,3 // note", "8")]
+        [TestCase(@"log(100 // note", "2")]
+        [TestCase(@"ln(e // note", "1")]
+        public void AutoCloseParenthesesTest_Enabled(string expression, string result)
+        {
+            _settings.AutoCloseParentheses = true;
+            _settings.UseThousandsSeparator = false;
+            _settings.DecimalSeparator = DecimalSeparator.Dot;
+
+            ClassicAssert.AreEqual(result, GetCalculationResult(expression));
+        }
+
+        // Auto-close parentheses (disabled by default)
+        [TestCase(@"8+2)/(2+3")]
+        [TestCase(@"(2+3")]
+        [TestCase(@"2+3)*4")]
+        public void AutoCloseParenthesesTest_Disabled(string expression)
+        {
+            _settings.AutoCloseParentheses = false;
+            _settings.UseThousandsSeparator = false;
+            _settings.DecimalSeparator = DecimalSeparator.Dot;
+
+            ClassicAssert.AreEqual(string.Empty, GetCalculationResult(expression));
         }
 
         private string GetCalculationResult(string expression)

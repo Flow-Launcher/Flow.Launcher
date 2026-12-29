@@ -24,6 +24,7 @@
             <RowDefinition Height="auto" />
             <RowDefinition Height="auto" />
             <RowDefinition Height="auto" />
+            <RowDefinition Height="auto" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
@@ -94,11 +95,21 @@
             Margin="{StaticResource SettingPanelItemTopBottomMargin}"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
+            Content="{DynamicResource flowlauncher_plugin_calculator_auto_close_parentheses}"
+            IsChecked="{Binding Settings.AutoCloseParentheses, Mode=TwoWay}" />
+
+        <CheckBox
+            Grid.Row="5"
+            Grid.Column="0"
+            Grid.ColumnSpan="2"
+            Margin="{StaticResource SettingPanelItemTopBottomMargin}"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Center"
             Content="{DynamicResource flowlauncher_plugin_calculator_enable_history}"
             IsChecked="{Binding EnableHistory, Mode=TwoWay}" />
 
         <TextBlock
-            Grid.Row="5"
+            Grid.Row="6"
             Grid.Column="0"
             Margin="{StaticResource SettingPanelItemRightTopBottomMargin}"
             VerticalAlignment="Center"
@@ -117,7 +128,7 @@
         </TextBlock>
         <ComboBox
             x:Name="HistoryCreationModeComboBox"
-            Grid.Row="5"
+            Grid.Row="6"
             Grid.Column="1"
             MaxWidth="300"
             Margin="{StaticResource SettingPanelItemRightTopBottomMargin}"
@@ -130,7 +141,7 @@
             IsEnabled="{Binding EnableHistory}" />
 
         <TextBlock
-            Grid.Row="6"
+            Grid.Row="7"
             Grid.Column="0"
             Grid.ColumnSpan="2"
             Margin="{StaticResource SettingPanelItemTopBottomMargin}"
