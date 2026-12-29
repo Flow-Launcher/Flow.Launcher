@@ -44,12 +44,12 @@ namespace Flow.Launcher.Plugin.WindowsSettings.Helper
 
 
 
+                var translatedNote = settings.Note;
                 if (!string.IsNullOrEmpty(settings.Note))
                 {
-                    var note = Resources.ResourceManager.GetString(settings.Note);
-
-                    settings.Note = note ?? settings.Note ?? string.Empty;
+                    translatedNote = Resources.ResourceManager.GetString(settings.Note) ?? settings.Note;
                 }
+
                 List<string>? translatedAltNames = null;
                 if (settings.AltNames is not null && settings.AltNames.Any())
                 {
@@ -72,7 +72,8 @@ namespace Flow.Launcher.Plugin.WindowsSettings.Helper
                     Area = area ?? settings.Area,
                     Name = name ?? settings.Name,
                     DisplayType = type ?? settings.Type,
-                    AltNames = translatedAltNames
+                    AltNames = translatedAltNames,
+                    Note = translatedNote
                 };
 
                 translatedSettings.Add(translatedSetting);
