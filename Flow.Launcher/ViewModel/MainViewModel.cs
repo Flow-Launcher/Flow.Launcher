@@ -2324,7 +2324,10 @@ namespace Flow.Launcher.ViewModel
             if (App.LoadingOrExiting) return;
 
             // When application is exiting, the Application.Current will be null
-            Application.Current?.Dispatcher.Invoke(() =>
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+
+            dispatcher.Invoke(() =>
             {
                 // When application is exiting, the Application.Current will be null
                 if (Application.Current?.MainWindow is MainWindow mainWindow)
@@ -2348,7 +2351,7 @@ namespace Flow.Launcher.ViewModel
                         SearchIconVisibility = Visibility.Visible;
                     }
                 }
-            }, DispatcherPriority.Render);
+            }, dispatcher.CheckAccess() ? DispatcherPriority.Send : DispatcherPriority.Render);
 
             // Update WPF properties
             MainWindowVisibility = Visibility.Visible;
