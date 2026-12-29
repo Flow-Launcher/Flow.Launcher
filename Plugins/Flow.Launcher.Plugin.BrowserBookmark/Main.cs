@@ -140,20 +140,31 @@ public class Main : ISettingProvider, IPlugin, IReloadable, IPluginI18n, IContex
 
     private static async Task MonitorRefreshQueueAsync()
     {
-        if (_fileMonitorSemaphore.CurrentCount < 1)
-        {
+        if (!await _fileMonitorSemaphore.WaitAsync(0))
             return;
-        }
-        await _fileMonitorSemaphore.WaitAsync();
-        var reader = _refreshQueue.Reader;
-        while (await reader.WaitToReadAsync())
+
+        try
         {
-            if (reader.TryRead(out _))
+            var reader = _refreshQueue.Reader;
+            while (await reader.WaitToReadAsync())
             {
-                ReloadAllBookmarks(false);
+                if (reader.TryRead(out _))
+                {
+                    try
+                    {
+                        ReloadAllBookmarks(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Context.API.LogException(ClassName, "Failed to reload bookmarks", ex);
+                    }
+                }
             }
         }
-        _fileMonitorSemaphore.Release();
+        finally
+        {
+            _fileMonitorSemaphore.Release();
+        }
     }
 
     private static readonly List<FileSystemWatcher> Watchers = new();
@@ -161,24 +172,36 @@ public class Main : ISettingProvider, IPlugin, IReloadable, IPluginI18n, IContex
     internal static void RegisterBookmarkFile(string path)
     {
         var directory = Path.GetDirectoryName(path);
-        if (!Directory.Exists(directory) || !File.Exists(path))
+        if (!Directory.Exists(directory))
         {
             return;
         }
-        if (Watchers.Any(x => x.Path.Equals(directory, StringComparison.OrdinalIgnoreCase)))
+        var fileName = Path.GetFileName(path);
+        if (Watchers.Any(x => x.Path.Equals(directory, StringComparison.OrdinalIgnoreCase) &&
+                              x.Filter.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
 
         var watcher = new FileSystemWatcher(directory!)
         {
-            Filter = Path.GetFileName(path),
+            Filter = fileName,
             NotifyFilter = NotifyFilters.FileName |
                                    NotifyFilters.LastWrite |
                                    NotifyFilters.Size
         };
 
         watcher.Changed += static (_, _) =>
+        {
+            _refreshQueue.Writer.TryWrite(default);
+        };
+
+        watcher.Created += static (_, _) =>
+        {
+            _refreshQueue.Writer.TryWrite(default);
+        };
+
+        watcher.Deleted += static (_, _) =>
         {
             _refreshQueue.Writer.TryWrite(default);
         };
