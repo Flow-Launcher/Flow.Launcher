@@ -128,6 +128,10 @@ namespace Flow.Launcher
         [STAThread]
         public static void Main()
         {
+            // A fallback restart starts this process while the old one is still
+            // shutting down; wait for it to release the single-instance mutex.
+            AppRestart.WaitForPreviousInstance(Environment.GetCommandLineArgs());
+
             // Initialize settings so that we can get language code
             try
             {

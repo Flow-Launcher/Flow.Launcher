@@ -78,10 +78,28 @@ namespace Flow.Launcher.Core.Plugin
 
         public override async ValueTask DisposeAsync()
         {
-            await base.DisposeAsync();
-            ClientProcess.Kill(true);
-            await ClientProcess.WaitForExitAsync();
-            ClientProcess.Dispose();
+            try
+            {
+                await base.DisposeAsync();
+            }
+            finally
+            {
+                if (ClientProcess != null)
+                {
+                    try
+                    {
+                        if (!ClientProcess.HasExited)
+                        {
+                            ClientProcess.Kill(true);
+                            await ClientProcess.WaitForExitAsync();
+                        }
+                    }
+                    finally
+                    {
+                        ClientProcess.Dispose();
+                    }
+                }
+            }
         }
     }
 }

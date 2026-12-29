@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,6 +16,7 @@ using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using Flow.Launcher.Core;
+using Flow.Launcher.Core.Configuration;
 using Flow.Launcher.Core.ExternalPlugins;
 using Flow.Launcher.Core.Plugin;
 using Flow.Launcher.Core.Resource;
@@ -83,10 +85,31 @@ namespace Flow.Launcher
             // which will cause ungraceful exit
             SaveAppAllSettings();
 
-            // Restart requires Squirrel's Update.exe to be present in the parent folder, 
-            // it is only published from the project's release pipeline. When debugging without it,
-            // the project may not restart or just terminates. This is expected.
-            UpdateManager.RestartApp(Constant.ApplicationFileName);
+            // Restart requires Squirrel's Update.exe to be present in the parent folder,
+            // which is only published from the release pipeline. Local development
+            // builds do not have it, so start the executable again and let the new
+            // process wait for this instance to release the single-instance mutex.
+            if (AppRestart.HasSquirrelUpdater(AppContext.BaseDirectory))
+            {
+                UpdateManager.RestartApp(Constant.ApplicationFileName);
+                return;
+            }
+
+            var executablePath = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(executablePath))
+            {
+                UpdateManager.RestartApp(Constant.ApplicationFileName);
+                return;
+            }
+
+            Process.Start(AppRestart.CreateRestartStartInfo(executablePath, Environment.ProcessId,
+                Assembly.GetEntryAssembly()?.Location));
+            var app = Application.Current;
+            if (app == null)
+            {
+                return;
+            }
+            app.Dispatcher.Invoke(() => app.MainWindow?.Close());
         }
 
         public void ShowMainWindow() => _mainVM.Show();

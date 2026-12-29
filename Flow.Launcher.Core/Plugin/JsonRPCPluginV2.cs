@@ -134,7 +134,8 @@ namespace Flow.Launcher.Core.Plugin
         {
             try
             {
-                await RPC.InvokeAsync("close");
+                // A plugin that stops responding must not block restart or exit.
+                await RPC.InvokeAsync("close").WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (RemoteMethodNotFoundException)
             {
