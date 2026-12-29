@@ -223,12 +223,141 @@ namespace Flow.Launcher.Test.Plugins
         [TestCase(@"sqrt(-1)", "")]
         [TestCase(@"log(0)", "")]
         [TestCase(@"invalid_expression", "")]
+        // String literals should not be rewritten as function calls
+        [TestCase(@"length(""ln(e)"")", "5")]
+        [TestCase(@"length(""log(100)"")", "8")]
+        [TestCase(@"length(""ln (e)"")", "6")]
+        [TestCase(@"length(""log (100)"")", "9")]
+        [TestCase(@"pow(length(""ab""),2)", "4")]
+        [TestCase(@"pow(length(""log(100)""),2)", "64")]
+        [TestCase("pow(length(\"a,((\"),3)", "64")]
+        [TestCase("length(\"a\\\"bc\")", "4")]
+        [TestCase("length(@\"a\"\"bc\")", "4")]
+        [TestCase("pow(length(\"a\\\"bc\"),2)", "16")]
+        [TestCase(@"pow(length(""ab""),length(""cd""))", "4")]
+        [TestCase(@"pow(length(""ab""),pow(length(""abc""),2))", "512")]
+        [TestCase(@"POW(length(""ab""),2)", "4")]
+        [TestCase(@"pow(length(""ab""),2)+log(100)+ln(e)", "7")]
+        [TestCase("/*\uE000\uE003\uE003\uE003\uE002*/length(\"abc\")", "3")]
+        [TestCase("/* \" */ SQRT(4)", "2")]
+        [TestCase("// \"\nSQRT(4)", "2")]
+        [TestCase("# \"\nSQRT(4)", "2")]
+        // Interpolated string literal text should not be rewritten, but expressions inside it should
+        [TestCase(@"length(`log(100)`)", "8")]
+        [TestCase(@"length(@`log(100)`)", "8")]
+        [TestCase(@"length(`x{pow(2,3)}`)", "2")]
+        [TestCase(@"length(`x{pow(2,3)}log(100)`)", "10")]
+        [TestCase(@"length(`a{pow(length(""ab""),2)}z`)", "3")]
+        [TestCase(@"length(`x{length(""ln(e)"")}z`)", "3")]
+        [TestCase("length(`a\\`b`)", "3")]
+        [TestCase(@"length(@`a``b`)", "3")]
+        [TestCase("length(`x\\{escaped\\}z`)", "11")]
+        [TestCase(@"length(@`x{{escaped}}z`)", "11")]
+        [TestCase(@"length(`x{/* } */ POW(2,3)}z`)", "3")]
+        [TestCase("length(`x{// }\nPOW(2,3)}z`)", "3")]
         public void CalculatorTest(string expression, string result)
         {
             _settings.UseThousandsSeparator = false;
             _settings.DecimalSeparator = DecimalSeparator.Dot;
 
             ClassicAssert.AreEqual(GetCalculationResult(expression), result);
+        }
+
+        [Test]
+        public void PreprocessExpression_PreservesQuotedStringLiterals()
+        {
+            ClassicAssert.AreEqual(@"length(""ln(e)"")", PreprocessExpression(@"length(""ln(e)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""log(100)"")", PreprocessExpression(@"length(""log(100)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""LN(E)"")", PreprocessExpression(@"length(""LN(E)"")", ".", ","));
+            ClassicAssert.AreEqual(@"length(""1.000"")", PreprocessExpression(@"length(""1.000"")", ",", "."));
+            ClassicAssert.AreEqual("length(\"a\\\"bc\")", PreprocessExpression("length(\"a\\\"bc\")", ".", ","));
+            ClassicAssert.AreEqual("length(@\"a\"\"bc\")", PreprocessExpression("length(@\"a\"\"bc\")", ".", ","));
+            ClassicAssert.AreEqual(@"length(`log(100)`)", PreprocessExpression(@"length(`log(100)`)", ".", ","));
+            ClassicAssert.AreEqual(@"length(@`log(100)`)", PreprocessExpression(@"length(@`log(100)`)", ".", ","));
+            ClassicAssert.AreEqual(@"length(`1.000`)", PreprocessExpression(@"length(`1.000`)", ",", "."));
+        }
+
+        [Test]
+        public void PreprocessExpression_PlaceholderLikeInputDoesNotCollideWithMarkers()
+        {
+            const string exactMarkerExpression = "\uE000\uE003\uE003\uE003\uE002length(\"abc\")";
+            ClassicAssert.AreEqual(exactMarkerExpression, PreprocessExpression(exactMarkerExpression, ".", ","));
+
+            const string commentExpression = "/*\uE000\uE003\uE003\uE003\uE002*/length(\"abc\")";
+            ClassicAssert.AreEqual(commentExpression, PreprocessExpression(commentExpression, ".", ","));
+
+            const string adjacentExpression = "\uE000\uE003length(\"abc\")";
+            ClassicAssert.AreEqual(adjacentExpression, PreprocessExpression(adjacentExpression, ".", ","));
+
+            const string normalizedCommentExpression = "/*\uE000\u00A0\uE003\u00A0\uE003\u00A0\uE003\u00A0\uE002*/length(\"abc\")";
+            ClassicAssert.AreEqual(normalizedCommentExpression, PreprocessExpression(normalizedCommentExpression, ",", "\u00A0"));
+
+            const string normalizedCodeExpression = "\uE000\u00A0\uE003\u00A0\uE003\u00A0\uE003\u00A0\uE002length(\"abc\")";
+            ClassicAssert.AreEqual(
+                "\uE000\uE003\uE003\uE003\uE002length(\"abc\")",
+                PreprocessExpression(normalizedCodeExpression, ",", "\u00A0"));
+        }
+
+        [Test]
+        public void MaskStringLiterals_MarkerSizeDoesNotScaleWithProtectedText()
+        {
+            var input = "/*" + new string('\uE001', 2000) + "*/"
+                + string.Concat(Enumerable.Repeat("/**/", 200))
+                + "length(\"abc\")";
+            var getPlaceholderMethod = typeof(Main).GetMethod("GetStringLiteralPlaceholder", BindingFlags.NonPublic | BindingFlags.Static);
+            var maskMethod = typeof(Main).GetMethod("MaskStringLiterals", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(getPlaceholderMethod, Is.Not.Null,
+                "Could not find method 'GetStringLiteralPlaceholder' on Flow.Launcher.Plugin.Calculator.Main");
+            Assert.That(maskMethod, Is.Not.Null,
+                "Could not find method 'MaskStringLiterals' on Flow.Launcher.Plugin.Calculator.Main");
+
+            var placeholder = (string)getPlaceholderMethod!.Invoke(null, new object[] { input, "\u00A0" })!;
+            var stringLiterals = new List<string>();
+            var masked = (string)maskMethod!.Invoke(null, new object[] { input, stringLiterals, placeholder })!;
+
+            ClassicAssert.AreEqual(202, stringLiterals.Count);
+            ClassicAssert.Less(masked.Length, input.Length);
+        }
+
+        [Test]
+        public void PreprocessExpression_RewritesFunctionsOutsideQuotedStringLiterals()
+        {
+            ClassicAssert.AreEqual(
+                @"((length(""ab""))^(2))",
+                PreprocessExpression(@"pow(length(""ab""),2)", ".", ","));
+            ClassicAssert.AreEqual(
+                "((length(\"a,((\"))^(3))",
+                PreprocessExpression("pow(length(\"a,((\"),3)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"(log10(100))",
+                PreprocessExpression(@"log(100)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"(log(e))",
+                PreprocessExpression(@"ln(e)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`x{((2)^(3))}`)",
+                PreprocessExpression(@"length(`x{pow(2,3)}`)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`a{((length(""ab""))^(2))}z`)",
+                PreprocessExpression(@"length(`a{pow(length(""ab""),2)}z`)", ".", ","));
+            ClassicAssert.AreEqual(
+                "/* \" */ sqrt(4)",
+                PreprocessExpression("/* \" */ SQRT(4)", ".", ","));
+            ClassicAssert.AreEqual(
+                "// \"\nsqrt(4)",
+                PreprocessExpression("// \"\nSQRT(4)", ".", ","));
+            ClassicAssert.AreEqual(
+                @"length(`x{/* } */ ((2)^(3))}z`)",
+                PreprocessExpression(@"length(`x{/* } */ POW(2,3)}z`)", ".", ","));
+        }
+
+        private static string PreprocessExpression(string expression, string decimalSeparator, string groupSeparator)
+        {
+            var method = typeof(Main).GetMethod("PreprocessExpression", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(method, Is.Not.Null,
+                "Could not find method 'PreprocessExpression' on Flow.Launcher.Plugin.Calculator.Main");
+
+            return (string)method!.Invoke(null, new object[] { expression, decimalSeparator, groupSeparator });
         }
 
         private string GetCalculationResult(string expression)
