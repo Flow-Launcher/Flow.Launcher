@@ -66,7 +66,7 @@ public class InitialResultBatchTest
         var previous = Queue(channel, new InitialResultBatch(2), false, source.Token);
         var current = Queue(channel, new InitialResultBatch(2), false);
 
-        var waiting = previous.InitialBatch.WaitAsync(30000, source.Token);
+        var waiting = previous.InitialBatch.WaitAsync(TimeSpan.FromSeconds(30), source.Token);
         await source.CancelAsync();
         await waiting.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(previous.InitialBatch.IsReady, Is.False);
@@ -76,21 +76,70 @@ public class InitialResultBatchTest
     [Test]
     public void ABackloggedReaderDoesNotRestartTheBatchDelay()
     {
-        var timestamp = 0L;
-        var clock = new Mock<TimeProvider>();
-        clock.SetupGet(c => c.TimestampFrequency).Returns(1000);
-        clock.Setup(c => c.GetTimestamp()).Returns(() => timestamp);
-        var batch = new InitialResultBatch(3, clock.Object);
+        var clock = new TestClock();
+        var batch = new InitialResultBatch(3, clock);
         var channel = Channel.CreateUnbounded<ResultsForUpdate>();
 
         var first = Queue(channel, batch, false);
-        timestamp = 15;
+        clock.Now = 15;
         var second = Queue(channel, batch, false);
-        timestamp = 20;
+        clock.Now = 20;
 
         Assert.That(first.WaitForBatchAsync().IsCompletedSuccessfully, Is.True);
         Assert.That(second.WaitForBatchAsync().IsCompletedSuccessfully, Is.True);
         Assert.That(batch.IsReady, Is.False);
+    }
+
+    [Test]
+    public void ReplyAtTheDeadlineUsesTheRegularBatchDelay()
+    {
+        var clock = new TestClock();
+        var batch = new InitialResultBatch(3, clock);
+        var channel = Channel.CreateUnbounded<ResultsForUpdate>();
+        Queue(channel, batch, false);
+
+        clock.Now = 20;
+        Assert.That(Queue(channel, batch, true).InitialBatch, Is.Null);
+    }
+
+    [Test]
+    public void ReaderSeesTheDeadlineBeforeTryWriteReturns()
+    {
+        var clock = new TestClock();
+        var batch = new InitialResultBatch(2, clock);
+        var writer = new Mock<ChannelWriter<ResultsForUpdate>>();
+        writer.Setup(w => w.TryWrite(It.IsAny<ResultsForUpdate>())).Returns((ResultsForUpdate update) =>
+        {
+            clock.Now = 20;
+            return update.WaitForBatchAsync().IsCompletedSuccessfully;
+        });
+        var first = new ResultsForUpdate([], new PluginMetadata { ID = "first" }, new Query(), default);
+
+        Assert.That(batch.TryWrite(writer.Object, first), Is.True);
+    }
+
+    [Test]
+    public void RejectedWriteDoesNotStartTheBatch()
+    {
+        var clock = new TestClock();
+        var batch = new InitialResultBatch(2, clock);
+        var rejected = Channel.CreateUnbounded<ResultsForUpdate>();
+        rejected.Writer.Complete();
+        var first = new ResultsForUpdate([], new PluginMetadata { ID = "first" }, new Query(), default);
+        Assert.That(batch.TryWrite(rejected.Writer, first), Is.False);
+
+        clock.Now = 40;
+        var channel = Channel.CreateUnbounded<ResultsForUpdate>();
+        var queued = Queue(channel, batch, false);
+        Assert.That(queued.InitialBatch, Is.SameAs(batch));
+        Assert.That(batch.IsReady, Is.False);
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        public long Now { get; set; }
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Now;
     }
 
     [TestCase("other", false, false, false)]

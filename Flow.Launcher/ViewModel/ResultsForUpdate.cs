@@ -15,7 +15,7 @@ namespace Flow.Launcher.ViewModel
         bool ReSelectFirstResult = true,
         bool ShouldClearExistingResults = false)
     {
-        private const int UpdateDelayMs = 20;
+        internal static readonly TimeSpan UpdateDelay = TimeSpan.FromMilliseconds(20);
 
         internal InitialResultBatch InitialBatch { get; init; }
 
@@ -24,7 +24,7 @@ namespace Flow.Launcher.ViewModel
             if (Token.IsCancellationRequested)
                 return Task.CompletedTask;
 
-            return InitialBatch?.WaitAsync(UpdateDelayMs, Token) ?? Task.Delay(UpdateDelayMs);
+            return InitialBatch?.WaitAsync(UpdateDelay, Token) ?? Task.Delay(UpdateDelay);
         }
 
         public string ID { get; } = Metadata.ID;
@@ -32,6 +32,7 @@ namespace Flow.Launcher.ViewModel
 
     internal sealed class InitialResultBatch(int pluginCount, TimeProvider timeProvider = null)
     {
+        private readonly Lock _writeLock = new();
         private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
         private long _firstReply = long.MinValue;
@@ -39,13 +40,13 @@ namespace Flow.Launcher.ViewModel
 
         internal bool IsReady => _ready.Task.IsCompleted;
 
-        internal Task WaitAsync(int timeoutMs, CancellationToken token)
+        internal Task WaitAsync(TimeSpan timeout, CancellationToken token)
         {
             if (IsReady)
                 return Task.CompletedTask;
 
             var start = Volatile.Read(ref _firstReply);
-            var remaining = TimeSpan.FromMilliseconds(timeoutMs);
+            var remaining = timeout;
             if (start != long.MinValue)
                 remaining -= _clock.GetElapsedTime(start);
 
@@ -56,18 +57,27 @@ namespace Flow.Launcher.ViewModel
 
         internal bool TryWrite(ChannelWriter<ResultsForUpdate> writer, ResultsForUpdate update)
         {
-            if (!IsReady)
-                update = update with { InitialBatch = this };
+            lock (_writeLock)
+            {
+                var first = _firstReply == long.MinValue;
+                if (IsReady || !first && _clock.GetElapsedTime(_firstReply) >= ResultsForUpdate.UpdateDelay)
+                    return writer.TryWrite(update);
 
-            var timestamp = _clock.GetTimestamp();
-            if (!writer.TryWrite(update))
-                return false;
+                if (first)
+                    Volatile.Write(ref _firstReply, _clock.GetTimestamp());
 
-            Interlocked.CompareExchange(ref _firstReply, timestamp, long.MinValue);
-            if (update.Results.Count > 0 || Interlocked.Decrement(ref _remaining) == 0)
-                _ready.TrySetResult();
+                if (!writer.TryWrite(update with { InitialBatch = this }))
+                {
+                    if (first)
+                        Volatile.Write(ref _firstReply, long.MinValue);
+                    return false;
+                }
 
-            return true;
+                if (update.Results.Count > 0 || --_remaining == 0)
+                    _ready.TrySetResult();
+
+                return true;
+            }
         }
     }
 }
