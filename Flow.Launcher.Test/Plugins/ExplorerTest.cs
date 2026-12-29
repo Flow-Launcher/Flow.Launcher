@@ -2,13 +2,17 @@
 using Flow.Launcher.Plugin.Explorer;
 using Flow.Launcher.Plugin.Explorer.Search;
 using Flow.Launcher.Plugin.Explorer.Search.DirectoryInfo;
+using Flow.Launcher.Plugin.Explorer.Search.QuickAccessLinks;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
+using Flow.Launcher.Plugin.Explorer.ViewModels;
 using Flow.Launcher.Plugin.SharedCommands;
+using Moq;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.Versioning;
 using static Flow.Launcher.Plugin.Explorer.Search.SearchManager;
 
@@ -482,6 +486,37 @@ namespace Flow.Launcher.Test.Plugins
                 ClassicAssert.IsTrue(ResultManager.IsHomeFolderPath(path),
                     $"Expected '{path}' to be recognized as inside a home folder");
             }
+        }
+
+        // The settings view passes these names when a folder is dropped on the Quick Access
+        // and Excluded Paths lists (#4784).
+        [TestCase(nameof(Settings.QuickAccessLinks))]
+        [TestCase(nameof(Settings.IndexSearchExcludedSubdirectoryPaths))]
+        public void GivenAccessLinkListName_WhenLinkIsAppended_ThenItIsAddedToThatListOnly(string containerName)
+        {
+            // Given: the view model translates its option lists through the plugin's static context
+            var contextProperty = typeof(Main).GetProperty("Context", BindingFlags.NonPublic | BindingFlags.Static);
+            var previousContext = contextProperty.GetValue(null);
+            var settings = new Settings();
+            var link = new AccessLink { Path = @"C:\SomeFolder" };
+            contextProperty.SetValue(null, new PluginInitContext { API = new Mock<IPublicAPI>().Object });
+            try
+            {
+                var viewModel = new SettingsViewModel(new PluginInitContext(), settings);
+
+                // When
+                viewModel.AppendLink(containerName, link);
+            }
+            finally
+            {
+                contextProperty.SetValue(null, previousContext);
+            }
+
+            // Then
+            ClassicAssert.AreEqual(containerName == nameof(Settings.QuickAccessLinks),
+                settings.QuickAccessLinks.Contains(link), "Quick Access links");
+            ClassicAssert.AreEqual(containerName == nameof(Settings.IndexSearchExcludedSubdirectoryPaths),
+                settings.IndexSearchExcludedSubdirectoryPaths.Contains(link), "excluded paths");
         }
     }
 }
