@@ -19,8 +19,8 @@ namespace Flow.Launcher.Plugin.Program
     {
         private static readonly string ClassName = nameof(Main);
 
-        private const string Win32CacheName = "Win32";
-        private const string UwpCacheName = "UWP";
+        private static string Win32CacheName { get; set; }
+        private static string UwpCacheName { get; set; }
 
         internal static List<Win32> _win32s { get; private set; }
         internal static List<UWPApp> _uwps { get; private set; }
@@ -209,6 +209,13 @@ namespace Flow.Launcher.Plugin.Program
 
             _settings = context.API.LoadSettingJsonStorage<Settings>();
 
+            // Portable installations can sync UserData between PCs with different installed programs.
+            var dataDirectory = Path.TrimEndingDirectorySeparator(context.API.GetDataDirectory());
+            var portable = string.Equals(Path.GetFileName(dataDirectory), "UserData", StringComparison.OrdinalIgnoreCase);
+            var suffix = portable ? $"_{Environment.MachineName}" : string.Empty;
+            Win32CacheName = "Win32" + suffix;
+            UwpCacheName = "UWP" + suffix;
+
             var _win32sCount = 0;
             var _uwpsCount = 0;
             await Context.API.StopwatchLogInfoAsync(ClassName, "Preload programs cost", async () =>
@@ -263,8 +270,8 @@ namespace Flow.Launcher.Plugin.Program
                 // So we can use the parent of the parent directory to get the cache directory path
                 var directoryInfo = new DirectoryInfo(pluginCacheDirectory);
                 var cacheDirectory = directoryInfo.Parent?.Parent?.FullName;
-                // Move old cache files to the new cache directory if cache directory exists
-                if (!string.IsNullOrEmpty(cacheDirectory))
+                // A shared legacy cache may belong to a different PC. Let portable installs rebuild it.
+                if (!portable && !string.IsNullOrEmpty(cacheDirectory))
                 {
                     var oldWin32CacheFile = Path.Combine(cacheDirectory, $"{Win32CacheName}.cache");
                     var newWin32CacheFile = Path.Combine(pluginCacheDirectory, $"{Win32CacheName}.cache");
