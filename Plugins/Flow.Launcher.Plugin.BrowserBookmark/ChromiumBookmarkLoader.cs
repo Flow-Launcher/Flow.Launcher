@@ -13,6 +13,7 @@ namespace Flow.Launcher.Plugin.BrowserBookmark;
 public abstract class ChromiumBookmarkLoader : IBookmarkLoader
 {
     private static readonly string ClassName = nameof(ChromiumBookmarkLoader);
+    internal static readonly string[] BookmarkFileNames = ["Bookmarks", "AccountBookmarks"];
 
     private readonly string _faviconCacheDir;
 
@@ -31,39 +32,49 @@ public abstract class ChromiumBookmarkLoader : IBookmarkLoader
 
         foreach (var profile in paths)
         {
-            var bookmarkPath = Path.Combine(profile, "Bookmarks");
-            if (!File.Exists(bookmarkPath))
-                continue;
+            var source = name + (Path.GetFileName(profile) == "Default" ? "" : $" ({Path.GetFileName(profile)})");
+            var profileBookmarks = new List<Bookmark>();
+            var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Register bookmark file monitoring (direct call to Main.RegisterBookmarkFile)
-            try
+            foreach (var bookmarkFileName in BookmarkFileNames)
             {
-                if (File.Exists(bookmarkPath))
+                var bookmarkPath = Path.Combine(profile, bookmarkFileName);
+                if (!File.Exists(bookmarkPath))
+                    continue;
+
+                // Register bookmark file monitoring (direct call to Main.RegisterBookmarkFile)
+                try
                 {
                     Main.RegisterBookmarkFile(bookmarkPath);
                 }
-            }
-            catch (Exception ex)
-            {
-                Main.Context.API.LogException(ClassName, $"Failed to register bookmark file monitoring: {bookmarkPath}", ex);
-                continue;
+                catch (Exception ex)
+                {
+                    Main.Context.API.LogException(ClassName, $"Failed to register bookmark file monitoring: {bookmarkPath}", ex);
+                    continue;
+                }
+
+                try
+                {
+                    foreach (var bookmark in LoadBookmarksFromFile(bookmarkPath, source))
+                    {
+                        if (string.IsNullOrEmpty(bookmark.Url) || seenUrls.Add(bookmark.Url))
+                        {
+                            profileBookmarks.Add(bookmark);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Skip a bookmark file that cannot be read, e.g. locked or access denied.
+                    Main.Context.API.LogException(ClassName, $"Failed to load bookmarks: {bookmarkPath}", ex);
+                }
             }
 
-            var source = name + (Path.GetFileName(profile) == "Default" ? "" : $" ({Path.GetFileName(profile)})");
-            List<Bookmark> profileBookmarks;
-            try
-            {
-                profileBookmarks = LoadBookmarksFromFile(bookmarkPath, source);
-            }
-            catch (Exception ex)
-            {
-                // Skip a profile whose bookmarks cannot be read, e.g. locked or access denied.
-                Main.Context.API.LogException(ClassName, $"Failed to load bookmarks: {bookmarkPath}", ex);
+            if (profileBookmarks.Count == 0)
                 continue;
-            }
 
             // Load favicons after loading bookmarks
-            if (Main._settings.EnableFavicons)
+            if (Main._settings?.EnableFavicons == true)
             {
                 var faviconDbPath = Path.Combine(profile, "Favicons");
                 if (File.Exists(faviconDbPath))
