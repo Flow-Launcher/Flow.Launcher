@@ -1,8 +1,8 @@
-﻿using System.Linq;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Flow.Launcher.Plugin.Explorer.ViewModels;
+using Flow.Launcher.Plugin.SharedHelpers;
 
 namespace Flow.Launcher.Plugin.Explorer.Views
 {
@@ -31,7 +31,9 @@ namespace Flow.Launcher.Plugin.Explorer.Views
         private string actionKeyword;
         private bool _keywordEnabled;
 
-        public ActionKeywordSetting(ActionKeywordModel selectedActionKeyword)
+        private readonly Settings _settings;
+
+        public ActionKeywordSetting(ActionKeywordModel selectedActionKeyword, Settings settings)
         {
             CurrentActionKeyword = selectedActionKeyword;
             // Initialize backing fields directly to avoid triggering the auto-enable side-effect
@@ -41,12 +43,13 @@ namespace Flow.Launcher.Plugin.Explorer.Views
             InitializeComponent();
 
             TxtCurrentActionKeyword.Focus();
+            _settings = settings;
         }
 
         private void OnDoneButtonClick(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(ActionKeyword))
-                ActionKeyword = Query.GlobalPluginWildcardSign;
+            if (string.IsNullOrWhiteSpace(ActionKeyword))
+                SetProperty(ref actionKeyword, Query.GlobalPluginWildcardSign, nameof(ActionKeyword));
 
             if (CurrentActionKeyword.Keyword == ActionKeyword && CurrentActionKeyword.Enabled == KeywordEnabled)
             {
@@ -55,7 +58,7 @@ namespace Flow.Launcher.Plugin.Explorer.Views
                 return;
             }
 
-            if (ActionKeyword == Query.GlobalPluginWildcardSign)
+            if (ActionKeywordHelper.ContainsActionKeyword(ActionKeyword, Query.GlobalPluginWildcardSign))
                 switch (CurrentActionKeyword.KeywordProperty, KeywordEnabled)
                 {
                     case (Settings.ActionKeyword.FileContentSearchActionKeyword, true):
@@ -66,7 +69,8 @@ namespace Flow.Launcher.Plugin.Explorer.Views
                         return;
                 }
 
-            if (!KeywordEnabled || !Main.Context.API.ActionKeywordAssigned(ActionKeyword))
+            var otherKeywords = _settings.GetActiveKeywords(filterWildCard: true, CurrentActionKeyword.KeywordProperty);
+            if (!KeywordEnabled || !ActionKeywordHelper.ContainsAnyActionKeyword(ActionKeyword, otherKeywords))
             {
                 DialogResult = true;
                 Close();
@@ -91,26 +95,7 @@ namespace Flow.Launcher.Plugin.Explorer.Views
                 OnDoneButtonClick(sender, e);
                 e.Handled = true;
             }
-            if (e.Key == Key.Space)
-            {
-                e.Handled = true;
-            }
         }
-        
-        private void TextBox_Pasting(object sender, DataObjectPastingEventArgs e)
-        {
-            if (e.DataObject.GetDataPresent(DataFormats.Text))
-            {
-                string text = e.DataObject.GetData(DataFormats.Text) as string;
-                if (!string.IsNullOrEmpty(text) && text.Any(char.IsWhiteSpace))
-                {
-                    e.CancelCommand();
-                }
-            }
-            else
-            {
-                e.CancelCommand();
-            }
-        }
+
     }
 }

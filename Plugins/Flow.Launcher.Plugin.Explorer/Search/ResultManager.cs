@@ -8,6 +8,7 @@ using System.Windows.Input;
 using Flow.Launcher.Plugin.Explorer.Search.Everything;
 using Flow.Launcher.Plugin.Explorer.Views;
 using Flow.Launcher.Plugin.SharedCommands;
+using Flow.Launcher.Plugin.SharedHelpers;
 using Flow.Launcher.Plugin.SharedModels;
 using Peter;
 using Path = System.IO.Path;
@@ -71,19 +72,17 @@ namespace Flow.Launcher.Plugin.Explorer.Search
 
         public static string GetPathWithActionKeyword(string path, ResultType type, string actionKeyword)
         {
-            // actionKeyword will be empty string if using global, query.ActionKeyword is ""
-
             var usePathSearchActionKeyword = Settings.PathSearchKeywordEnabled && !Settings.SearchActionKeywordEnabled;
+            var configuredKeyword = usePathSearchActionKeyword
+                ? Settings.PathSearchActionKeyword
+                : Settings.SearchActionKeyword;
 
-            var pathSearchActionKeyword = Settings.PathSearchActionKeyword == Query.GlobalPluginWildcardSign
-                ? string.Empty
-                : $"{Settings.PathSearchActionKeyword} ";
+            var keywords = ActionKeywordHelper.SplitActionKeyword(configuredKeyword)
+                .Where(k => k != Query.GlobalPluginWildcardSign)
+                .ToList();
 
-            var searchActionKeyword = Settings.SearchActionKeyword == Query.GlobalPluginWildcardSign
-                ? string.Empty
-                : $"{Settings.SearchActionKeyword} ";
-
-            var keyword = usePathSearchActionKeyword ? pathSearchActionKeyword : searchActionKeyword;
+            // Keep the keyword already used by the query, otherwise select a single configured token.
+            var keyword = keywords.Contains(actionKeyword) ? actionKeyword : keywords.FirstOrDefault();
 
             var formattedPath = path;
 
@@ -91,7 +90,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search
                 // the separator is needed so when navigating the folder structure contents of the folder are listed
                 formattedPath = path.EndsWith(Constants.DirectorySeparator) ? path : path + Constants.DirectorySeparator;
 
-            return $"{keyword}{formattedPath}";
+            return string.IsNullOrEmpty(keyword) ? formattedPath : $"{keyword} {formattedPath}";
         }
 
         public static string GetAutoCompleteText(string title, Query query, string path, ResultType resultType)
