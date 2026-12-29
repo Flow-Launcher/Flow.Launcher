@@ -87,6 +87,16 @@ namespace Flow.Launcher.Plugin.Program.Views
             }
         }
 
+        public bool EnableDesktopSource
+        {
+            get => _settings.EnableDesktopSource;
+            set
+            {
+                _settings.EnableDesktopSource = value;
+                ReIndexing();
+            }
+        }
+
         public bool EnablePATHSource
         {
             get => _settings.EnablePathSource;

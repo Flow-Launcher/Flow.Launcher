@@ -24,6 +24,8 @@
     <system:String x:Key="flowlauncher_plugin_program_index_uwp_tooltip">When enabled, Flow will load UWP Applications</system:String>
     <system:String x:Key="flowlauncher_plugin_program_index_start">Start Menu</system:String>
     <system:String x:Key="flowlauncher_plugin_program_index_start_tooltip">When enabled, Flow will load programs from the start menu</system:String>
+    <system:String x:Key="flowlauncher_plugin_program_index_desktop">Desktop</system:String>
+    <system:String x:Key="flowlauncher_plugin_program_index_desktop_tooltip">When enabled, Flow will load programs from the desktop</system:String>
     <system:String x:Key="flowlauncher_plugin_program_index_registry">Registry</system:String>
     <system:String x:Key="flowlauncher_plugin_program_index_registry_tooltip">When enabled, Flow will load programs from the registry</system:String>
     <system:String x:Key="flowlauncher_plugin_program_index_PATH">PATH</system:String>

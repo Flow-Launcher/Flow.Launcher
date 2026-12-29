@@ -42,6 +42,12 @@
                     IsChecked="{Binding EnableStartMenuSource}"
                     ToolTip="{DynamicResource flowlauncher_plugin_program_index_start_tooltip}" />
                 <CheckBox
+                    Name="DesktopEnabled"
+                    Margin="{StaticResource SettingPanelItemRightMargin}"
+                    Content="{DynamicResource flowlauncher_plugin_program_index_desktop}"
+                    IsChecked="{Binding EnableDesktopSource}"
+                    ToolTip="{DynamicResource flowlauncher_plugin_program_index_desktop_tooltip}" />
+                <CheckBox
                     Name="RegistryEnabled"
                     Margin="{StaticResource SettingPanelItemRightMargin}"
                     Content="{DynamicResource flowlauncher_plugin_program_index_registry}"

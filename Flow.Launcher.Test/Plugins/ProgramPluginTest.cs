@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -81,6 +83,50 @@ namespace Flow.Launcher.Test.Plugins
 
             ClassicAssert.AreEqual(1, results.Count);
             ClassicAssert.AreEqual("Visual Studio Code", results[0].Title);
+        }
+
+        [Test]
+        public void Settings_DesktopSourceIsEnabledByDefault()
+        {
+            var settings = new ProgramSettings();
+
+            ClassicAssert.IsTrue(settings.EnableDesktopSource);
+        }
+
+        [Test]
+        public void DesktopPrograms_IndexesExecutablesFromLookupDirectories()
+        {
+            var tempDirectory = Path.Combine(Path.GetTempPath(), "FlowLauncherDesktopSourceTest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDirectory);
+            try
+            {
+                var exePath = Path.Combine(tempDirectory, "FlowDesktopTestApp.exe");
+                File.Copy(Path.Combine(Environment.SystemDirectory, "notepad.exe"), exePath);
+
+                SetStaticProperty("_settings", new ProgramSettings());
+
+                var method = typeof(ProgramWin32).GetMethod(
+                    "DesktopPrograms",
+                    BindingFlags.NonPublic | BindingFlags.Static,
+                    null,
+                    new[] { typeof(IEnumerable<string>), typeof(string[]), typeof(string[]) },
+                    null);
+                ClassicAssert.IsNotNull(method, "Could not find DesktopPrograms lookup-directory overload.");
+
+                var programs = ((IEnumerable<ProgramWin32>)method.Invoke(
+                    null,
+                    new object[] { new[] { tempDirectory }, new[] { "exe" }, Array.Empty<string>() })).ToList();
+
+                ClassicAssert.AreEqual(1, programs.Count);
+                ClassicAssert.AreEqual("FlowDesktopTestApp", programs[0].Name);
+                ClassicAssert.AreEqual(exePath, programs[0].FullPath);
+                ClassicAssert.AreEqual(tempDirectory, programs[0].ParentDirectory);
+                ClassicAssert.IsTrue(programs[0].Valid);
+            }
+            finally
+            {
+                Directory.Delete(tempDirectory, true);
+            }
         }
 
         private static Mock<IPublicAPI> CreateApi(CancellationTokenSource cancellation, TaskCompletionSource<bool> searchStarted)

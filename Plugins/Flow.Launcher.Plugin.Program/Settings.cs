@@ -115,6 +115,7 @@ namespace Flow.Launcher.Plugin.Program
         }
 
         public bool EnableStartMenuSource { get; set; } = true;
+        public bool EnableDesktopSource { get; set; } = true;
         public bool EnableDescription { get; set; } = false;
         public bool HideAppsPath { get; set; } = true;
         public bool HideUninstallers { get; set; } = false;
