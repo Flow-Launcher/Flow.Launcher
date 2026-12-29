@@ -2326,16 +2326,20 @@ namespace Flow.Launcher.ViewModel
 
             // When application is exiting, the Application.Current will be null
             var dispatcher = Application.Current?.Dispatcher;
-            if (dispatcher == null) return;
+            if (dispatcher == null || dispatcher.HasShutdownStarted) return;
 
-            Interlocked.Increment(ref _visibilityVersion);
+            var version = Interlocked.Increment(ref _visibilityVersion);
             dispatcher.Invoke(() =>
             {
+                if (version != Volatile.Read(ref _visibilityVersion)) return;
+
                 // When application is exiting, the Application.Current will be null
                 if (Application.Current?.MainWindow is MainWindow mainWindow)
                 {
                     // 📌 Remove DWM Cloak (Make the window visible normally)
                     Win32Helper.DWMSetCloakForWindow(mainWindow, false);
+                    if (!mainWindow.IsVisible && mainWindow.QueryTextBox.IsKeyboardFocused)
+                        _ = RestoreQueryFocusAsync(mainWindow, version);
 
                     // Set clock and search icon opacity
                     var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
@@ -2353,30 +2357,48 @@ namespace Flow.Launcher.ViewModel
                         SearchIconVisibility = Visibility.Visible;
                     }
                 }
+
+                if (version != Volatile.Read(ref _visibilityVersion)) return;
+
+                // Update WPF properties
+                MainWindowVisibility = Visibility.Visible;
+                MainWindowVisibilityStatus = true;
+                VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = true });
+
+                if (version != Volatile.Read(ref _visibilityVersion)) return;
+
+                // Switch keyboard layout
+                if (StartWithEnglishMode)
+                {
+                    Win32Helper.SwitchToEnglishKeyboardLayout(true);
+                }
+
+                // Show the taskbar if the setting is enabled
+                if (Settings.ShowTaskbarWhenInvoked && !_taskbarShownByFlow)
+                {
+                    Win32Helper.ShowTaskbar();
+                    _taskbarShownByFlow = true;
+                }
             }, dispatcher.CheckAccess() ? DispatcherPriority.Send : DispatcherPriority.Render);
+        }
 
-            // Update WPF properties
-            MainWindowVisibility = Visibility.Visible;
-            MainWindowVisibilityStatus = true;
-            VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = true });
-
-            // Switch keyboard layout
-            if (StartWithEnglishMode)
-            {
-                Win32Helper.SwitchToEnglishKeyboardLayout(true);
-            }
-
-            // Show the taskbar if the setting is enabled
-            if (Settings.ShowTaskbarWhenInvoked && !_taskbarShownByFlow)
-            {
-                Win32Helper.ShowTaskbar();
-                _taskbarShownByFlow = true;
-            }
+        private async Task RestoreQueryFocusAsync(MainWindow window, int version)
+        {
+            await Dispatcher.Yield(DispatcherPriority.Loaded);
+            if (version == Volatile.Read(ref _visibilityVersion) && window.IsActive && window.IsVisible &&
+                Keyboard.FocusedElement == null && !IsDialogJumpWindowUnderDialog())
+                window.QueryTextBox.Focus();
         }
 
         public async void Hide(bool reset = true)
         {
             var version = Interlocked.Increment(ref _visibilityVersion);
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+            if (!dispatcher.CheckAccess())
+                await new DispatcherSynchronizationContext(dispatcher, DispatcherPriority.Render);
+            if (version != Volatile.Read(ref _visibilityVersion)) return;
+
             MainWindowVisibilityStatus = false;
 
             if (reset)
@@ -2395,6 +2417,7 @@ namespace Flow.Launcher.ViewModel
                 {
                     case LastQueryMode.Empty:
                         await ChangeQueryTextAsync(string.Empty);
+                        if (version != Volatile.Read(ref _visibilityVersion)) return;
                         break;
                     case LastQueryMode.Preserved:
                     case LastQueryMode.Selected:
@@ -2407,6 +2430,7 @@ namespace Flow.Launcher.ViewModel
                         if (!string.IsNullOrEmpty(newQuery))
                             newQuery += " ";
                         await ChangeQueryTextAsync(newQuery);
+                        if (version != Volatile.Read(ref _visibilityVersion)) return;
 
                         if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
                             LastQuerySelected = false;
@@ -2414,30 +2438,25 @@ namespace Flow.Launcher.ViewModel
                 }
             }
 
-            // When application is exiting, the Application.Current will be null
-            Application.Current?.Dispatcher.Invoke(() =>
+            if (version != Volatile.Read(ref _visibilityVersion)) return;
+            if (Application.Current?.MainWindow is MainWindow mainWindow)
             {
-                // When application is exiting, the Application.Current will be null
-                if (version == Volatile.Read(ref _visibilityVersion) &&
-                    Application.Current?.MainWindow is MainWindow mainWindow)
-                {
-                    // Set clock and search icon opacity
-                    var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
-                    ClockPanelOpacity = opacity;
-                    SearchIconOpacity = opacity;
+                // Set clock and search icon opacity
+                var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
+                ClockPanelOpacity = opacity;
+                SearchIconOpacity = opacity;
 
-                    // Set clock and search icon visibility
-                    ClockPanelVisibility = Visibility.Hidden;
-                    SearchIconVisibility = Visibility.Hidden;
+                // Set clock and search icon visibility
+                ClockPanelVisibility = Visibility.Hidden;
+                SearchIconVisibility = Visibility.Hidden;
 
-                    // Force UI update
-                    mainWindow.ClockPanel.UpdateLayout();
-                    mainWindow.SearchIcon.UpdateLayout();
+                // Force UI update
+                mainWindow.ClockPanel.UpdateLayout();
+                mainWindow.SearchIcon.UpdateLayout();
 
-                    // 📌 Apply DWM Cloak (Completely hide the window)
-                    Win32Helper.DWMSetCloakForWindow(mainWindow, true);
-                }
-            }, DispatcherPriority.Render);
+                // 📌 Apply DWM Cloak (Completely hide the window)
+                Win32Helper.DWMSetCloakForWindow(mainWindow, true);
+            }
 
             if (version != Volatile.Read(ref _visibilityVersion)) return;
 
