@@ -15,6 +15,7 @@
     IsSynchronizedWithCurrentItem="True"
     ItemsSource="{Binding Results}"
     KeyboardNavigation.DirectionalNavigation="Cycle"
+    Language="{DynamicResource SearchTextLanguage}"
     PreviewMouseDown="ListBox_PreviewMouseDown"
     PreviewMouseLeftButtonDown="ResultList_PreviewMouseLeftButtonDown"
     PreviewMouseLeftButtonUp="ResultListBox_OnPreviewMouseUp"
