@@ -106,7 +106,9 @@ namespace Flow.Launcher.Plugin.Explorer.Search
             return result.Type switch
             {
                 ResultType.Folder or ResultType.Volume =>
-                    CreateFolderResult(Path.GetFileName(result.FullPath), result.FullPath, result.FullPath, query, result.Score, result.WindowsIndexed, result.HighlightData),
+                    CreateFolderResult(Path.GetFileName(result.FullPath), result.FullPath, result.FullPath, query, result.Score, result.WindowsIndexed, result.HighlightData,
+                        // Boosting folders would put them all above the files the engine ranked first
+                        boostHomeFolder: !result.IsRanked),
                 ResultType.File =>
                     CreateFileResult(result.FullPath, query, result.Score, result.WindowsIndexed, name: null, highlightData: result.HighlightData),
                 _ => throw new ArgumentOutOfRangeException(null)
@@ -134,9 +136,9 @@ namespace Flow.Launcher.Plugin.Explorer.Search
             }
         }
 
-        internal static Result CreateFolderResult(string title, string subtitle, string path, Query query, int score = 0, bool windowsIndexed = false, List<int> highlightData = null)
+        internal static Result CreateFolderResult(string title, string subtitle, string path, Query query, int score = 0, bool windowsIndexed = false, List<int> highlightData = null, bool boostHomeFolder = true)
         {
-            if (Settings.BoostHomeFolderScore && IsHomeFolderPath(path))
+            if (boostHomeFolder && Settings.BoostHomeFolderScore && IsHomeFolderPath(path))
                 score += HomeFolderScoreBoost;
 
             return new Result
