@@ -35,6 +35,7 @@ namespace Flow.Launcher.Infrastructure.Image
 
         private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".ico"];
         private static readonly string SvgExtension = ".svg";
+        private static readonly string ShortcutExtension = ".lnk";
         internal static Func<string, ThumbnailOptions, int, BitmapSource> ShellThumbnailLoader { get; set; } =
             (path, option, size) =>
                 WindowsThumbnailProvider.GetThumbnail(
@@ -318,9 +319,18 @@ namespace Flow.Launcher.Infrastructure.Image
         private static ImageResult GetFileThumbnailResult(string path, bool loadFullImage)
         {
             var size = loadFullImage ? FullIconSize : SmallIconSize;
+
+            /* Extracting the thumbnail of a shortcut to a folder can crash inside the Windows shell.
+             * That is a native access violation, so the catch below cannot handle it and the process ends.
+             * - Solution: just load the icon, as we do for folders
+             */
+            var option = string.Equals(Path.GetExtension(path), ShortcutExtension, StringComparison.OrdinalIgnoreCase)
+                ? ThumbnailOptions.IconOnly
+                : ThumbnailOptions.None;
+
             try
             {
-                var image = GetShellThumbnail(path, ThumbnailOptions.None, size);
+                var image = GetShellThumbnail(path, option, size);
                 return CreateImageResult(image, ImageType.File);
             }
             catch (System.Exception ex)
