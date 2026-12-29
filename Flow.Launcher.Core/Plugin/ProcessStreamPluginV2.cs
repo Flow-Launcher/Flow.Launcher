@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Pipelines;
+using System.Threading;
 using System.Threading.Tasks;
 using Flow.Launcher.Infrastructure;
 using Flow.Launcher.Plugin;
@@ -59,9 +61,45 @@ namespace Flow.Launcher.Core.Plugin
 
         private void SetupPipe(Process process)
         {
-            var (reader, writer) = (PipeReader.Create(process.StandardOutput.BaseStream),
-                PipeWriter.Create(process.StandardInput.BaseStream));
+            var reader = CreatePipeReader(process.StandardOutput.BaseStream);
+            var writer = PipeWriter.Create(process.StandardInput.BaseStream);
             ClientPipe = new DuplexPipe(reader, writer);
+        }
+
+        internal static PipeReader CreatePipeReader(Stream source)
+        {
+            var pipe = new Pipe();
+            var thread = new Thread(() => CopyToPipe(source, pipe.Writer))
+            {
+                IsBackground = true,
+                Name = "Flow.Launcher V2 plugin output reader"
+            };
+            thread.Start();
+            return pipe.Reader;
+        }
+
+        private static void CopyToPipe(Stream source, PipeWriter writer)
+        {
+            var buffer = new byte[4096];
+            try
+            {
+                int read;
+                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    var destination = writer.GetSpan(read);
+                    buffer.AsSpan(0, read).CopyTo(destination);
+                    writer.Advance(read);
+#pragma warning disable VSTHRD002 // Dedicated reader thread; blocking prevents unbounded pipe growth.
+                    writer.FlushAsync().GetAwaiter().GetResult();
+#pragma warning restore VSTHRD002
+                }
+
+                writer.Complete();
+            }
+            catch (Exception e)
+            {
+                writer.Complete(e);
+            }
         }
 
         public override async Task ReloadDataAsync()
