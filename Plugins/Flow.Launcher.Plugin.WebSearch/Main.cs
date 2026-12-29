@@ -40,9 +40,14 @@ namespace Flow.Launcher.Plugin.WebSearch
             var searchSourceList = new List<SearchSource>();
             var results = new List<Result>();
 
-            foreach (SearchSource searchSource in _settings.SearchSources.Where(o => (o.ActionKeyword == query.ActionKeyword ||
-                                                                                      o.ActionKeyword == SearchSourceGlobalPluginWildCardSign)
-                                                                                     && o.Enabled))
+            // Global search sources are skipped when the typed action keyword belongs to a specific search source
+            var hasActionKeywordSource = !string.IsNullOrEmpty(query.ActionKeyword) &&
+                                         _settings.SearchSources.Any(o => o.Enabled && o.ActionKeyword == query.ActionKeyword);
+
+            foreach (SearchSource searchSource in _settings.SearchSources.Where(o => o.Enabled &&
+                                                                                     (o.ActionKeyword == query.ActionKeyword ||
+                                                                                      (!hasActionKeywordSource &&
+                                                                                       o.ActionKeyword == SearchSourceGlobalPluginWildCardSign))))
             {
                 string keyword = string.Empty;
                 keyword = searchSource.ActionKeyword == SearchSourceGlobalPluginWildCardSign ? query.ToString() : query.Search;
