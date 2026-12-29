@@ -104,6 +104,17 @@
     "Command": "ms-settings:appsfeatures-app"
   },
   {
+    "Name": "ManageAppExecutionAliases",
+    "Area": "Apps",
+    "Type": "AppSettingsApp",
+    "AltNames": [
+      "AdvancedAppSettings"
+    ],
+    "IntroducedInBuild": 22000,
+    "Note": "NoteAppExecutionAliases",
+    "Command": "ms-settings:advanced-apps"
+  },
+  {
     "Name": "AppsForWebsites",
     "Area": "Apps",
     "Type": "AppSettingsApp",

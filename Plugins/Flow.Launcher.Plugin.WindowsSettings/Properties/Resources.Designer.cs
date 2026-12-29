@@ -431,6 +431,15 @@ namespace Flow.Launcher.Plugin.WindowsSettings.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Advanced app settings.
+        /// </summary>
+        public static string AdvancedAppSettings {
+            get {
+                return ResourceManager.GetString("AdvancedAppSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to App color.
         /// </summary>
         public static string AppColor {
@@ -3680,6 +3689,15 @@ namespace Flow.Launcher.Plugin.WindowsSettings.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Manage app execution aliases.
+        /// </summary>
+        public static string ManageAppExecutionAliases {
+            get {
+                return ResourceManager.GetString("ManageAppExecutionAliases", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Note.
         /// </summary>
         public static string Note {
@@ -3703,6 +3721,15 @@ namespace Flow.Launcher.Plugin.WindowsSettings.Properties {
         public static string NoteAdvancedGraphics {
             get {
                 return ResourceManager.GetString("NoteAdvancedGraphics", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Opens the "Advanced app settings" page. Select "App execution aliases" there.
+        /// </summary>
+        public static string NoteAppExecutionAliases {
+            get {
+                return ResourceManager.GetString("NoteAppExecutionAliases", resourceCulture);
             }
         }
         
