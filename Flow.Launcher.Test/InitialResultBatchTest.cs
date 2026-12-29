@@ -18,7 +18,7 @@ public class InitialResultBatchTest
     public void FirstMatchReleasesEarlierEmptyReplies()
     {
         var channel = Channel.CreateUnbounded<ResultsForUpdate>();
-        var batch = new InitialResultBatch(3);
+        var batch = new InitialResultBatch(3, new TestClock());
         var first = Queue(channel, batch, false);
         Assert.That(first.InitialBatch.IsReady, Is.False);
 
@@ -33,7 +33,7 @@ public class InitialResultBatchTest
     public void LastEmptyReplyReleasesTheBatch(int count)
     {
         var channel = Channel.CreateUnbounded<ResultsForUpdate>();
-        var batch = new InitialResultBatch(count);
+        var batch = new InitialResultBatch(count, new TestClock());
         for (var i = 0; i < count; i++)
         {
             var reply = Queue(channel, batch, false);
