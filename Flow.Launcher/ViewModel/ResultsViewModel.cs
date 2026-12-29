@@ -193,11 +193,28 @@ namespace Flow.Launcher.ViewModel
             UpdateResults(newResults);
         }
 
+        internal bool HasResultChanges(ICollection<ResultsForUpdate> updates)
+        {
+            if (updates.Any(update => update.ShouldClearExistingResults || update.Results.Count != 0))
+                return true;
+
+            lock (_collectionLock)
+            {
+                if (Results.Count == 0)
+                    return Visibility == Visibility.Visible;
+
+                return Results.Any(row => updates.Any(update => update.ID == row.Result.PluginID));
+            }
+        }
+
         /// <summary>
         /// To avoid deadlock, this method should not called from main thread
         /// </summary>
         public void AddResults(ICollection<ResultsForUpdate> resultsForUpdates, CancellationToken token, bool reselect = true)
         {
+            if (!HasResultChanges(resultsForUpdates))
+                return;
+
             // Since NewResults may need to clear existing results, do not check token cancellation after this point
             var newResults = NewResults(resultsForUpdates);
 

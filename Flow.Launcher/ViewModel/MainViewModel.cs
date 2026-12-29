@@ -223,8 +223,11 @@ namespace Flow.Launcher.ViewModel
                 // it is not supposed to be false because it won't be complete
                 while (await channelReader.WaitToReadAsync())
                 {
-                    await Task.Delay(20);
-                    while (channelReader.TryRead(out var item))
+                    if (!channelReader.TryRead(out var item) || item.Token.IsCancellationRequested)
+                        continue;
+
+                    await item.WaitForBatchAsync();
+                    do
                     {
                         if (!item.Token.IsCancellationRequested)
                         {
@@ -248,6 +251,8 @@ namespace Flow.Launcher.ViewModel
                             queue[item.ID] = item;
                         }
                     }
+                    while (channelReader.TryPeek(out var next) && next.Token == item.Token &&
+                           channelReader.TryRead(out item));
 
                     UpdateResultView(queue.Values);
                     queue.Clear();
@@ -1562,6 +1567,7 @@ namespace Flow.Launcher.ViewModel
 
             // Create a Guid for this update session so that we can filter out in progress checking
             var updateGuid = Guid.NewGuid();
+            InitialResultBatch initialBatch = null;
 
             try
             {
@@ -1665,6 +1671,9 @@ namespace Flow.Launcher.ViewModel
                 }
                 else
                 {
+                    if (!searchDelay && !currentIsDialogJump)
+                        initialBatch = new InitialResultBatch(plugins.Count(p => !p.Metadata.Disabled));
+
                     tasks = plugins.Select(plugin => plugin.Metadata.Disabled switch
                     {
                         false => QueryTaskAsync(plugin, currentCancellationToken),
@@ -1766,8 +1775,12 @@ namespace Flow.Launcher.ViewModel
 
                 App.API.LogDebug(ClassName, $"Update results for plugin <{plugin.Metadata.Name}>");
 
-                if (!_resultsUpdateChannelWriter.TryWrite(new ResultsForUpdate(resultsCopy, plugin.Metadata, query,
-                    token, reSelect)))
+                var update = new ResultsForUpdate(resultsCopy, plugin.Metadata, query, token, reSelect);
+                var written = initialBatch != null
+                    ? initialBatch.TryWrite(_resultsUpdateChannelWriter, update)
+                    : _resultsUpdateChannelWriter.TryWrite(update);
+
+                if (!written)
                 {
                     App.API.LogError(ClassName, "Unable to add item to Result Update Queue");
                 }
