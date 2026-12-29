@@ -225,27 +225,76 @@ namespace Flow.Launcher.Core.Plugin
         {
             foreach (var metadata in metadatas)
             {
-                if (AllowedLanguage.IsDotNet(metadata.Language))
+                if (!TryResolvePluginDataDirectories(
+                    metadata,
+                    DataLocation.PluginSettingsDirectory,
+                    DataLocation.PluginCacheDirectory,
+                    out var settingsDirectory,
+                    out var cacheDirectory))
                 {
-                    if (string.IsNullOrEmpty(metadata.AssemblyName))
-                    {
-                        PublicApi.Instance.LogWarn(ClassName, $"AssemblyName is empty for plugin with metadata: {metadata.Name}");
-                        continue; // Skip if AssemblyName is not set, which can happen for erroneous plugins
-                    }
-                    metadata.PluginSettingsDirectoryPath = Path.Combine(DataLocation.PluginSettingsDirectory, metadata.AssemblyName);
-                    metadata.PluginCacheDirectoryPath = Path.Combine(DataLocation.PluginCacheDirectory, metadata.AssemblyName);
+                    var keyName = AllowedLanguage.IsDotNet(metadata.Language)
+                        ? nameof(metadata.AssemblyName)
+                        : nameof(metadata.Name);
+                    var keyValue = AllowedLanguage.IsDotNet(metadata.Language)
+                        ? metadata.AssemblyName
+                        : metadata.Name;
+                    PublicApi.Instance.LogWarn(ClassName, $"Invalid {keyName} <{keyValue}> for plugin with metadata: {metadata.Name}");
+                    continue;
                 }
-                else
-                {
-                    if (string.IsNullOrEmpty(metadata.Name))
-                    {
-                        PublicApi.Instance.LogWarn(ClassName, $"Name is empty for plugin with metadata: {metadata.Name}");
-                        continue; // Skip if Name is not set, which can happen for erroneous plugins
-                    }
-                    metadata.PluginSettingsDirectoryPath = Path.Combine(DataLocation.PluginSettingsDirectory, metadata.Name);
-                    metadata.PluginCacheDirectoryPath = Path.Combine(DataLocation.PluginCacheDirectory, metadata.Name);
-                }
+
+                metadata.PluginSettingsDirectoryPath = settingsDirectory;
+                metadata.PluginCacheDirectoryPath = cacheDirectory;
             }
+        }
+
+        internal static bool TryResolvePluginDataDirectories(
+            PluginMetadata metadata,
+            string settingsRoot,
+            string cacheRoot,
+            out string settingsDirectory,
+            out string cacheDirectory)
+        {
+            settingsDirectory = null;
+            cacheDirectory = null;
+
+            var folderName = AllowedLanguage.IsDotNet(metadata.Language)
+                ? metadata.AssemblyName
+                : metadata.Name;
+
+            if (!PluginPathValidator.TryCombinePathSegment(settingsRoot, folderName, out var resolvedSettings)
+                || !PluginPathValidator.TryCombinePathSegment(cacheRoot, folderName, out var resolvedCache))
+            {
+                return false;
+            }
+
+            settingsDirectory = resolvedSettings;
+            cacheDirectory = resolvedCache;
+            return true;
+        }
+
+        internal static bool TryResolveInstallDirectory(
+            string installRoot,
+            string pluginName,
+            string version,
+            out string targetPath)
+        {
+            targetPath = null;
+
+            if (!PluginPathValidator.TryBuildPluginFolderName(pluginName, version, out var folderName))
+                return false;
+
+            return PluginPathValidator.TryCombinePathSegment(installRoot, folderName, out targetPath);
+        }
+
+        internal static bool TryDeleteContainedDirectory(string rootDirectory, string targetDirectory)
+        {
+            if (!PluginPathValidator.IsContainedDirectoryPath(rootDirectory, targetDirectory))
+                return false;
+
+            if (Directory.Exists(targetDirectory))
+                Directory.Delete(targetDirectory, true);
+
+            return true;
         }
 
         /// <summary>
@@ -975,6 +1024,17 @@ namespace Flow.Launcher.Core.Plugin
                     return false;
                 }
 
+                if (!PluginPathValidator.TryResolveContainedPath(pluginFolderPath, newMetadata.ExecuteFileName, out _)
+                    || (!string.IsNullOrEmpty(newMetadata.IcoPath)
+                        && !PluginPathValidator.TryResolveContainedPath(pluginFolderPath, newMetadata.IcoPath, out _)))
+                {
+                    PublicApi.Instance.ShowMsgError(Localize.failedToInstallPluginTitle(plugin.Name),
+                        Localize.pluginJsonInvalidOrCorrupted());
+                    PublicApi.Instance.LogError(ClassName,
+                        $"Rejected plugin {plugin.Name} with unsafe metadata paths: ExecuteFileName=<{newMetadata.ExecuteFileName}>, IcoPath=<{newMetadata.IcoPath}>");
+                    return false;
+                }
+
                 if (SameOrLesserPluginVersionExists(newMetadata))
                 {
                     PublicApi.Instance.ShowMsgError(Localize.failedToInstallPluginTitle(plugin.Name),
@@ -993,8 +1053,6 @@ namespace Flow.Launcher.Core.Plugin
                         return false;
                     }
                 }
-
-                var folderName = string.IsNullOrEmpty(plugin.Version) ? $"{plugin.Name}-{Guid.NewGuid()}" : $"{plugin.Name}-{plugin.Version}";
 
                 var defaultPluginIDs = new List<string>
                     {
@@ -1017,7 +1075,14 @@ namespace Flow.Launcher.Core.Plugin
                                         ? DataLocation.PluginsDirectory
                                         : Constant.PreinstalledDirectory;
 
-                var newPluginPath = Path.Combine(installDirectory, folderName);
+                if (!TryResolveInstallDirectory(installDirectory, plugin.Name, plugin.Version, out var newPluginPath))
+                {
+                    PublicApi.Instance.ShowMsgError(Localize.failedToInstallPluginTitle(plugin.Name),
+                        Localize.pluginJsonInvalidOrCorrupted());
+                    PublicApi.Instance.LogError(ClassName,
+                        $"Rejected plugin {plugin.Name} ({plugin.Version}) because target path escaped {installDirectory}");
+                    return false;
+                }
 
                 FilesFolders.CopyAll(pluginFolderPath, newPluginPath, (s) => PublicApi.Instance.ShowMsgBox(s));
 
@@ -1087,8 +1152,12 @@ namespace Flow.Launcher.Core.Plugin
                 try
                 {
                     var pluginSettingsDirectory = plugin.PluginSettingsDirectoryPath;
-                    if (Directory.Exists(pluginSettingsDirectory))
-                        Directory.Delete(pluginSettingsDirectory, true);
+                    if (!TryDeleteContainedDirectory(DataLocation.PluginSettingsDirectory, pluginSettingsDirectory)
+                        && !string.IsNullOrEmpty(pluginSettingsDirectory))
+                    {
+                        PublicApi.Instance.LogWarn(ClassName,
+                            $"Skipped deleting plugin settings directory outside root: {pluginSettingsDirectory}");
+                    }
                 }
                 catch (Exception e)
                 {
@@ -1103,8 +1172,12 @@ namespace Flow.Launcher.Core.Plugin
                 try
                 {
                     var pluginCacheDirectory = plugin.PluginCacheDirectoryPath;
-                    if (Directory.Exists(pluginCacheDirectory))
-                        Directory.Delete(pluginCacheDirectory, true);
+                    if (!TryDeleteContainedDirectory(DataLocation.PluginCacheDirectory, pluginCacheDirectory)
+                        && !string.IsNullOrEmpty(pluginCacheDirectory))
+                    {
+                        PublicApi.Instance.LogWarn(ClassName,
+                            $"Skipped deleting plugin cache directory outside root: {pluginCacheDirectory}");
+                    }
                 }
                 catch (Exception e)
                 {
