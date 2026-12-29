@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using System.Windows;
 using Flow.Launcher.Infrastructure.UserSettings;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.ViewModel;
@@ -107,6 +108,17 @@ public class InitialResultBatchTest
         Result[] results = match ? [new Result { Title = "New" }] : [];
         var update = new ResultsForUpdate(results, new PluginMetadata { ID = pluginId }, new Query(), default,
             ShouldClearExistingResults: clear);
+
+        Assert.That(viewModel.HasResultChanges([update]), Is.EqualTo(expected));
+    }
+
+    [TestCase(Visibility.Visible, true)]
+    [TestCase(Visibility.Collapsed, false)]
+    [Apartment(ApartmentState.STA)]
+    public void EmptyRepliesStillUpdateAnEmptyVisiblePanel(Visibility visibility, bool expected)
+    {
+        var viewModel = new ResultsViewModel { Visibility = visibility };
+        var update = new ResultsForUpdate([], new PluginMetadata { ID = "other" }, new Query(), default);
 
         Assert.That(viewModel.HasResultChanges([update]), Is.EqualTo(expected));
     }

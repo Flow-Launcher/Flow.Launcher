@@ -199,7 +199,12 @@ namespace Flow.Launcher.ViewModel
                 return true;
 
             lock (_collectionLock)
+            {
+                if (Results.Count == 0)
+                    return Visibility == Visibility.Visible;
+
                 return Results.Any(row => updates.Any(update => update.ID == row.Result.PluginID));
+            }
         }
 
         /// <summary>
