@@ -61,13 +61,14 @@ namespace Flow.Launcher.Core.Plugin
 
             SetupJsonRPC();
 
-            _ = ReadErrorAsync();
+            _ = Task.Factory.StartNew(ReadError, CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
             await RPC.InvokeAsync("initialize", context);
 
-            async Task ReadErrorAsync()
+            void ReadError()
             {
-                var error = await ErrorStream.ReadToEndAsync();
+                var error = ErrorStream.ReadToEnd();
 
                 if (!string.IsNullOrEmpty(error))
                 {
