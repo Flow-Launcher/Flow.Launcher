@@ -14,3 +14,10 @@ GetMonitorInfo
 MONITORINFOEXW
 GetCursorPos
 MonitorFromPoint
+IFileOperation
+IFileOperationProgressSink
+FileOperation
+IShellItem
+SHCreateItemFromParsingName
+FILEOPERATION_FLAGS
+_TRANSFER_SOURCE_FLAGS

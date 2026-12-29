@@ -116,7 +116,7 @@ namespace Flow.Launcher.Plugin.Explorer
                 {
                     Title = Localize.plugin_explorer_copypath(),
                     SubTitle = Localize.plugin_explorer_copypath_subtitle(),
-                    Action = _ =>
+                    Action = context =>
                     {
                         try
                         {
@@ -138,7 +138,7 @@ namespace Flow.Launcher.Plugin.Explorer
                 {
                     Title = Localize.plugin_explorer_copyname(),
                     SubTitle = Localize.plugin_explorer_copyname_subtitle(),
-                    Action = _ =>
+                    Action = context =>
                     {
                         try
                         {
@@ -160,7 +160,7 @@ namespace Flow.Launcher.Plugin.Explorer
                 {
                     Title = Localize.plugin_explorer_copyfilefolder(),
                     SubTitle = isFile ? Localize.plugin_explorer_copyfile_subtitle(): Localize.plugin_explorer_copyfolder_subtitle(),
-                    Action = _ =>
+                    Action = context =>
                     {
                         try
                         {
@@ -179,46 +179,7 @@ namespace Flow.Launcher.Plugin.Explorer
                 });
 
                 if (record.Type is ResultType.File or ResultType.Folder)
-                    contextMenus.Add(new Result
-                    {
-                        Title = Localize.plugin_explorer_deletefilefolder(),
-                        SubTitle = isFile ? Localize.plugin_explorer_deletefile_subtitle(): Localize.plugin_explorer_deletefolder_subtitle(),
-                        Action = (context) =>
-                        {
-                            try
-                            {
-                                if (Context.API.ShowMsgBox(
-                                        Localize.plugin_explorer_delete_folder_link(record.FullPath),
-                                        Localize.plugin_explorer_deletefilefolder(),
-                                        MessageBoxButton.OKCancel,
-                                        MessageBoxImage.Warning)
-                                    == MessageBoxResult.Cancel)
-                                    return false;
-
-                                if (isFile)
-                                    File.Delete(record.FullPath);
-                                else
-                                    Directory.Delete(record.FullPath, true);
-
-                                _ = Task.Run(() =>
-                                {
-                                    Context.API.ShowMsg(Localize.plugin_explorer_deletefilefoldersuccess(),
-                                        Localize.plugin_explorer_deletefilefoldersuccess_detail(record.FullPath),
-                                        Constants.ExplorerIconImageFullPath);
-                                });
-                            }
-                            catch (Exception e)
-                            {
-                                LogException($"Fail to delete {record.FullPath}", e);
-                                Context.API.ShowMsgError(Localize.plugin_explorer_fail_to_delete(record.FullPath));
-                                return false;
-                            }
-
-                            return true;
-                        },
-                        IcoPath = Constants.DeleteFileFolderImagePath,
-                        Glyph = new GlyphInfo(FontFamily: "/Resources/#Segoe Fluent Icons", Glyph: "\ue74d")
-                    });
+                    contextMenus.Add(CreateDeleteFileFolderResult(record, isFile));
 
                 if (record.Type is not ResultType.Volume)
                 {
@@ -227,7 +188,7 @@ namespace Flow.Launcher.Plugin.Explorer
                         Title = Localize.plugin_explorer_show_contextmenu_title(),
                         IcoPath = Constants.ShowContextMenuImagePath,
                         Glyph = new GlyphInfo(FontFamily: "/Resources/#Segoe Fluent Icons", Glyph: "\ue700"),
-                        Action = _ =>
+                        Action = context =>
                         {
                             if (record.Type is ResultType.Volume)
                                 return false;
@@ -294,7 +255,7 @@ namespace Flow.Launcher.Plugin.Explorer
                         {
                             Title = menuItem.Label,
                             Icon = () => menuItem.Icon,
-                            Action = _ =>
+                            Action = context =>
                             {
                                 ShellContextMenuDisplayHelper.ExecuteContextMenuItem(record.FullPath, menuItem.CommandId);
                                 return true;
@@ -307,13 +268,107 @@ namespace Flow.Launcher.Plugin.Explorer
             return contextMenus;
         }
 
+        /// <summary>
+        /// Creates the context menu result for deleting or recycling a file or folder.
+        /// </summary>
+        private Result CreateDeleteFileFolderResult(SearchResult record, bool isFile)
+        {
+            return new Result
+            {
+                Title = Localize.plugin_explorer_deletefilefolder(),
+                SubTitle = Settings.DeleteToRecycleBin
+                    ? Localize.plugin_explorer_move_to_recycle_bin_subtitle()
+                    : isFile ? Localize.plugin_explorer_deletefile_subtitle() : Localize.plugin_explorer_deletefolder_subtitle(),
+                Action = context =>
+                {
+                    var deleteToRecycleBin = Settings.DeleteToRecycleBin;
+                    var confirmBeforeDeleting = Settings.ConfirmBeforeDeleting;
+                    var recycleBinFallback = Settings.RecycleBinFallback;
+
+                    try
+                    {
+                        if (confirmBeforeDeleting && Context.API.ShowMsgBox(
+                                deleteToRecycleBin
+                                    ? Localize.plugin_explorer_move_to_recycle_bin_confirmation(record.FullPath)
+                                    : Localize.plugin_explorer_delete_folder_link(record.FullPath),
+                                Localize.plugin_explorer_deletefilefolder(),
+                                MessageBoxButton.OKCancel,
+                                MessageBoxImage.Warning)
+                            == MessageBoxResult.Cancel)
+                            return false;
+
+                        var movedToRecycleBin = deleteToRecycleBin;
+                        if (deleteToRecycleBin)
+                        {
+                            try
+                            {
+                                record.FullPath.MoveToRecycleBin();
+                            }
+                            catch (NotSupportedException)
+                            {
+                                if (recycleBinFallback == Settings.RecycleBinFallbackOption.Ask &&
+                                    Context.API.ShowMsgBox(
+                                        Localize.plugin_explorer_move_to_recycle_bin_not_supported_confirm_permanent_delete(record.FullPath),
+                                        Localize.plugin_explorer_deletefilefolder(),
+                                        MessageBoxButton.OKCancel,
+                                        MessageBoxImage.Warning)
+                                    == MessageBoxResult.Cancel)
+                                    return false;
+
+                                DeletePermanently(record.FullPath, isFile);
+                                movedToRecycleBin = false;
+                            }
+                        }
+                        else
+                        {
+                            DeletePermanently(record.FullPath, isFile);
+                        }
+
+                        _ = Task.Run(() =>
+                        {
+                            Context.API.ShowMsg(
+                                movedToRecycleBin
+                                    ? Localize.plugin_explorer_move_to_recycle_bin_success()
+                                    : Localize.plugin_explorer_deletefilefoldersuccess(),
+                                movedToRecycleBin
+                                    ? Localize.plugin_explorer_move_to_recycle_bin_success_detail(record.FullPath)
+                                    : Localize.plugin_explorer_deletefilefoldersuccess_detail(record.FullPath),
+                                Constants.ExplorerIconImageFullPath);
+                        });
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return false;
+                    }
+                    catch (Exception e)
+                    {
+                        LogException($"Fail to delete {record.FullPath}", e);
+                        Context.API.ShowMsgError(Localize.plugin_explorer_fail_to_delete(record.FullPath));
+                        return false;
+                    }
+
+                    return true;
+                },
+                IcoPath = Constants.DeleteFileFolderImagePath,
+                Glyph = new GlyphInfo(FontFamily: "/Resources/#Segoe Fluent Icons", Glyph: "\ue74d")
+            };
+        }
+
+        private static void DeletePermanently(string fullPath, bool isFile)
+        {
+            if (isFile)
+                File.Delete(fullPath);
+            else
+                Directory.Delete(fullPath, true);
+        }
+
         private Result CreateOpenContainingFolderResult(SearchResult record)
         {
             return new Result
             {
                 Title = Localize.plugin_explorer_opencontainingfolder(),
                 SubTitle = Localize.plugin_explorer_opencontainingfolder_subtitle(),
-                Action = _ =>
+                Action = context =>
                 {
                     try
                     {
@@ -340,7 +395,7 @@ namespace Flow.Launcher.Plugin.Explorer
             return new Result
             {
                 Title = name,
-                Action = _ =>
+                Action = context =>
                 {
                     try
                     {
@@ -373,7 +428,7 @@ namespace Flow.Launcher.Plugin.Explorer
             return new Result
             {
                 Title = name,
-                Action = _ =>
+                Action = context =>
                 {
                     try
                     {
@@ -433,7 +488,7 @@ namespace Flow.Launcher.Plugin.Explorer
             {
                 Title = Localize.plugin_explorer_openindexingoptions(),
                 SubTitle = Localize.plugin_explorer_openindexingoptions_subtitle(),
-                Action = _ =>
+                Action = context =>
                 {
                     try
                     {
@@ -466,7 +521,7 @@ namespace Flow.Launcher.Plugin.Explorer
             {
                 Title = Localize.plugin_explorer_openwith(),
                 SubTitle = Localize.plugin_explorer_openwith_subtitle(),
-                Action = _ =>
+                Action = context =>
                 {
                     Process.Start("rundll32.exe", $"{Path.Combine(Environment.SystemDirectory, "shell32.dll")},OpenAs_RunDLL {record.FullPath}");
                     return true;
