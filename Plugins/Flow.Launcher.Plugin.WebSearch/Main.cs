@@ -44,9 +44,7 @@ namespace Flow.Launcher.Plugin.WebSearch
                                                                                       o.ActionKeyword == SearchSourceGlobalPluginWildCardSign)
                                                                                      && o.Enabled))
             {
-                string keyword = string.Empty;
-                keyword = searchSource.ActionKeyword == SearchSourceGlobalPluginWildCardSign ? query.ToString() : query.Search;
-                var title = keyword;
+                var keyword = searchSource.ActionKeyword == SearchSourceGlobalPluginWildCardSign ? query.ToString() : query.Search;
                 string subtitle = _context.API.GetTranslation("flowlauncher_plugin_websearch_search") + " " + searchSource.Title;
 
                 // Action Keyword match appear on top
@@ -67,23 +65,7 @@ namespace Flow.Launcher.Plugin.WebSearch
                 }
                 else
                 {
-                    var result = new Result
-                    {
-                        Title = title,
-                        SubTitle = subtitle,
-                        IcoPath = searchSource.IconPath,
-                        ActionKeywordAssigned = searchSource.ActionKeyword == SearchSourceGlobalPluginWildCardSign ? string.Empty : searchSource.ActionKeyword,
-                        Score = score,
-                        Action = c =>
-                        {
-                            _context.API.OpenWebUrl(searchSource.Url.Replace("{q}", Uri.EscapeDataString(keyword)), searchSource.IsPrivateMode);
-
-                            return true;
-                        },
-                        ContextData = searchSource.Url.Replace("{q}", Uri.EscapeDataString(keyword)),
-                    };
-
-                    results.Add(result);
+                    results.Add(CreateSearchResult(keyword, subtitle, searchSource, score));
                 }
 
                 ResultsUpdated?.Invoke(this, new ResultUpdatedEventArgs
@@ -132,22 +114,35 @@ namespace Flow.Launcher.Plugin.WebSearch
 
             token.ThrowIfCancellationRequested();
 
-            var resultsFromSuggestion = suggestions?.Take(_settings.MaxSuggestions).Select(o => new Result
+            return suggestions?.Take(_settings.MaxSuggestions)
+                .Select(suggestion => CreateSearchResult(suggestion, subtitle, searchSource, score));
+        }
+
+        private Result CreateSearchResult(string keyword, string subtitle, SearchSource searchSource, int score)
+        {
+            var url = searchSource.Url?.Replace("{q}", Uri.EscapeDataString(keyword));
+            return new Result
             {
-                Title = o,
+                Title = keyword,
                 SubTitle = subtitle,
                 Score = score,
                 IcoPath = searchSource.IconPath,
                 ActionKeywordAssigned = searchSource.ActionKeyword == SearchSourceGlobalPluginWildCardSign ? string.Empty : searchSource.ActionKeyword,
-                Action = c =>
+                Action = _ =>
                 {
-                    _context.API.OpenWebUrl(searchSource.Url.Replace("{q}", Uri.EscapeDataString(o)), searchSource.IsPrivateMode);
+                    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                    {
+                        _context.API.ShowMsgError(
+                            _context.API.GetTranslation("flowlauncher_plugin_websearch_invalid_web_search"),
+                            searchSource.Title);
+                        return false;
+                    }
 
+                    _context.API.OpenWebUrl(uri, searchSource.IsPrivateMode);
                     return true;
                 },
-                ContextData = searchSource.Url.Replace("{q}", Uri.EscapeDataString(o)),
-            });
-            return resultsFromSuggestion;
+                ContextData = url,
+            };
         }
 
         public List<Result> LoadContextMenus(Result selected)
