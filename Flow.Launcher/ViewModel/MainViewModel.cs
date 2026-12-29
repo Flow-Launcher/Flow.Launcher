@@ -68,6 +68,7 @@ namespace Flow.Launcher.ViewModel
         };
 
         private bool _taskbarShownByFlow = false;
+        private int _visibilityVersion;
 
         private sealed record ResultsQuerySelection(
             ResultsViewModel Source,
@@ -2327,6 +2328,7 @@ namespace Flow.Launcher.ViewModel
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null) return;
 
+            Interlocked.Increment(ref _visibilityVersion);
             dispatcher.Invoke(() =>
             {
                 // When application is exiting, the Application.Current will be null
@@ -2374,6 +2376,9 @@ namespace Flow.Launcher.ViewModel
 
         public async void Hide(bool reset = true)
         {
+            var version = Interlocked.Increment(ref _visibilityVersion);
+            MainWindowVisibilityStatus = false;
+
             if (reset)
             {
                 lastHistoryIndex = 1;
@@ -2381,6 +2386,7 @@ namespace Flow.Launcher.ViewModel
                 if (ExternalPreviewVisible)
                 {
                     await CloseExternalPreviewAsync();
+                    if (version != Volatile.Read(ref _visibilityVersion)) return;
                 }
 
                 BackToQueryResults();
@@ -2412,7 +2418,8 @@ namespace Flow.Launcher.ViewModel
             Application.Current?.Dispatcher.Invoke(() =>
             {
                 // When application is exiting, the Application.Current will be null
-                if (Application.Current?.MainWindow is MainWindow mainWindow)
+                if (version == Volatile.Read(ref _visibilityVersion) &&
+                    Application.Current?.MainWindow is MainWindow mainWindow)
                 {
                     // Set clock and search icon opacity
                     var opacity = (Settings.UseAnimation && !_isDialogJump) ? 0.0 : 1.0;
@@ -2432,6 +2439,8 @@ namespace Flow.Launcher.ViewModel
                 }
             }, DispatcherPriority.Render);
 
+            if (version != Volatile.Read(ref _visibilityVersion)) return;
+
             // Switch keyboard layout
             if (StartWithEnglishMode)
             {
@@ -2448,8 +2457,9 @@ namespace Flow.Launcher.ViewModel
             // Delay for a while to make sure clock will not flicker
             await Task.Delay(50);
 
+            if (version != Volatile.Read(ref _visibilityVersion)) return;
+
             // Update WPF properties
-            MainWindowVisibilityStatus = false;
             MainWindowVisibility = Visibility.Collapsed;
             VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = false });
         }
