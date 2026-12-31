@@ -145,7 +145,7 @@ namespace Flow.Launcher.ViewModel
 
         private bool BadgeIconAvailable => !string.IsNullOrEmpty(Result.BadgeIcoPath) || Result.BadgeIcon is not null;
 
-        private bool PreviewImageAvailable => !string.IsNullOrEmpty(Result.Preview.PreviewImagePath) || Result.Preview.PreviewDelegate != null;
+        private bool PreviewImageAvailable => !string.IsNullOrEmpty(Result.Preview?.PreviewImagePath) || Result.Preview?.PreviewDelegate != null;
 
         public string ShowTitleToolTip => string.IsNullOrEmpty(Result.TitleToolTip)
             ? Result.Title
@@ -211,7 +211,7 @@ namespace Flow.Launcher.ViewModel
         /// <summary>
         /// Determines if to use the full width of the preview panel
         /// </summary>
-        public bool UseBigThumbnail => Result.Preview.IsMedia;
+        public bool UseBigThumbnail => Result.Preview?.IsMedia ?? false;
 
         public GlyphInfo Glyph { get; set; }
 
@@ -266,8 +266,8 @@ namespace Flow.Launcher.ViewModel
 
         private async Task LoadPreviewImageAsync()
         {
-            var imagePath = Result.Preview.PreviewImagePath ?? Result.IcoPathAbsolute;
-            var iconDelegate = Result.Preview.PreviewDelegate ?? Result.Icon;
+            var imagePath = Result.Preview?.PreviewImagePath ?? Result.IcoPathAbsolute;
+            var iconDelegate = Result.Preview?.PreviewDelegate ?? Result.Icon;
             if (ImageLoader.TryGetValue(imagePath, true, out var img))
             {
                 _previewImage = img;
