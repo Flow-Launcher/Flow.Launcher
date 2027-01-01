@@ -165,6 +165,10 @@ namespace Flow.Launcher.Plugin.Explorer.Search
             {
                 throw;
             }
+            catch (SearchException)
+            {
+                throw;
+            }
             catch (Exception e)
             {
                 throw new SearchException(engineName, e.Message, e);
@@ -255,6 +259,10 @@ namespace Flow.Launcher.Plugin.Explorer.Search
                 {
                     results.Add(ResultManager.CreateResult(query, directory));
                 }
+            }
+            catch (SearchException)
+            {
+                throw;
             }
             catch (Exception e)
             {
