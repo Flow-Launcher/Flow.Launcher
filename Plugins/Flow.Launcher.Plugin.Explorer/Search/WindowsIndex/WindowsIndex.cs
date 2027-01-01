@@ -21,14 +21,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
         private static async IAsyncEnumerable<SearchResult> ExecuteWindowsIndexSearchAsync(string indexQueryString, string connectionString, [EnumeratorCancellation] CancellationToken token)
         {
             await using var conn = new OleDbConnection(connectionString);
-            try
-            {
-                await conn.OpenAsync(token);
-            }
-            catch (InvalidOperationException e)
-            {
-                throw new SearchException("Windows Index", e.Message, e);
-            }
+            await conn.OpenAsync(token);
             token.ThrowIfCancellationRequested();
 
             await using var command = new OleDbCommand(indexQueryString, conn);
@@ -84,7 +77,35 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
         {
             return _reservedPatternMatcher.IsMatch(search)
                 ? AsyncEnumerable.Empty<SearchResult>()
-                : ExecuteWindowsIndexSearchAsync(search, connectionString, token);
+                : WrapInvalidOperationExceptionAsync(
+                    ExecuteWindowsIndexSearchAsync(search, connectionString, token),
+                    token);
+        }
+
+        internal static async IAsyncEnumerable<SearchResult> WrapInvalidOperationExceptionAsync(
+            IAsyncEnumerable<SearchResult> source,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            await using var enumerator = source.GetAsyncEnumerator(token);
+            while (true)
+            {
+                bool hasNext;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync();
+                }
+                catch (InvalidOperationException e)
+                {
+                    throw new SearchException("Windows Index", e.Message, e);
+                }
+
+                if (!hasNext)
+                {
+                    yield break;
+                }
+
+                yield return enumerator.Current;
+            }
         }
 
         internal static bool PathIsIndexed(string path)
