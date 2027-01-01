@@ -1,5 +1,6 @@
 ﻿﻿using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.Storage;
 using Flow.Launcher.ViewModel;
@@ -49,6 +50,18 @@ public class MainViewModelContextMenuTest
         var viewModel = CreateViewModel(record);
 
         Assert.That(viewModel.ShouldShowClearSortData(null), Is.False);
+    }
+
+    [Test]
+    public void ShouldShowClearSortData_WhenLegacyRecordsExist_ReturnsTrue()
+    {
+        var record = JsonSerializer.Deserialize<UserSelectedRecord>(
+            """{"recordsWithQuery":{},"records":{"legacy-item":4}}""");
+        var result = CreateResult("Legacy", "Item", "leg");
+        result.RecordKey = "legacy-item";
+        var viewModel = CreateViewModel(record);
+
+        Assert.That(viewModel.ShouldShowClearSortData(result), Is.True);
     }
 
     private static MainViewModel CreateViewModel(UserSelectedRecord record)

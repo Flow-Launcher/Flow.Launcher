@@ -611,7 +611,7 @@ namespace Flow.Launcher.ViewModel
             }
 
             // Record user selected result for result ranking only for query results (not context menu or history)
-            if (queryResultsSelected)
+            if (queryResultsSelected && result is not LastOpenedHistoryResult)
             {
                 _userSelectedRecord.Add(result);
             }

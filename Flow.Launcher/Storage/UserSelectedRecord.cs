@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Flow.Launcher.Plugin;
 
@@ -8,16 +9,17 @@ namespace Flow.Launcher.Storage
     {
         private const int HASH_MULTIPLIER = 31;
         private const int HASH_INITIAL = 23;
+        private readonly object _migrationLock = new();
 
         [JsonInclude]
-        public Dictionary<int, int> recordsWithQuery { get; private set; }
+        public ConcurrentDictionary<int, int> recordsWithQuery { get; private set; }
 
         [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, int> records { get; private set; }
 
         public UserSelectedRecord()
         {
-            recordsWithQuery = new Dictionary<int, int>();
+            recordsWithQuery = new ConcurrentDictionary<int, int>();
         }
 
         private static int GenerateStaticHashCode(string s, int start = HASH_INITIAL)
@@ -82,15 +84,24 @@ namespace Flow.Launcher.Storage
 
         private void TransformOldRecords()
         {
-            if (records != null)
+            if (records == null)
             {
-                var localRecords = records;
-                records = null;
+                return;
+            }
 
-                foreach (var pair in localRecords)
+            lock (_migrationLock)
+            {
+                if (records == null)
+                {
+                    return;
+                }
+
+                foreach (var pair in records)
                 {
                     recordsWithQuery.TryAdd(GenerateStaticHashCode(pair.Key), pair.Value);
                 }
+
+                records = null;
             }
         }
 
@@ -99,14 +110,10 @@ namespace Flow.Launcher.Storage
             TransformOldRecords();
 
             var keyWithQuery = GenerateQueryAndResultHashCode(result.OriginQuery, result);
-
-            if (!recordsWithQuery.TryAdd(keyWithQuery, 1))
-                recordsWithQuery[keyWithQuery]++;
+            recordsWithQuery.AddOrUpdate(keyWithQuery, 1, (_, count) => count + 1);
 
             var keyWithoutQuery = GenerateResultHashCode(result);
-
-            if (!recordsWithQuery.TryAdd(keyWithoutQuery, 1))
-                recordsWithQuery[keyWithoutQuery]++;
+            recordsWithQuery.AddOrUpdate(keyWithoutQuery, 1, (_, count) => count + 1);
         }
 
         public bool Remove(Result result)
@@ -118,14 +125,16 @@ namespace Flow.Launcher.Storage
 
             TransformOldRecords();
 
-            var removedWithQuery = recordsWithQuery.Remove(GenerateQueryAndResultHashCode(result.OriginQuery, result));
-            var removedWithoutQuery = recordsWithQuery.Remove(GenerateResultHashCode(result));
+            var removedWithQuery = recordsWithQuery.TryRemove(GenerateQueryAndResultHashCode(result.OriginQuery, result), out _);
+            var removedWithoutQuery = recordsWithQuery.TryRemove(GenerateResultHashCode(result), out _);
 
             return removedWithQuery || removedWithoutQuery;
         }
 
         public int GetSelectedCount(Result result)
         {
+            TransformOldRecords();
+
             var selectedCount = 0;
 
             recordsWithQuery.TryGetValue(GenerateQueryAndResultHashCode(result.OriginQuery, result), out int value);

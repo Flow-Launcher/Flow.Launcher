@@ -1,4 +1,5 @@
 ﻿﻿using System.Text.Json;
+using System.Threading.Tasks;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.Storage;
 using NUnit.Framework;
@@ -30,6 +31,16 @@ public class UserSelectedRecordTest
         var removed = record.Remove(null);
 
         Assert.That(removed, Is.False);
+    }
+
+    [Test]
+    public void GetSelectedCount_WhenLegacyRecordsExist_TransformsAndReturnsCount()
+    {
+        var record = JsonSerializer.Deserialize<UserSelectedRecord>(
+            """{"recordsWithQuery":{},"records":{"legacy-item":4}}""");
+        var legacyResult = CreateResult("Legacy", "Item", "leg", recordKey: "legacy-item");
+
+        Assert.That(record.GetSelectedCount(legacyResult), Is.EqualTo(4));
     }
 
     [Test]
@@ -107,6 +118,42 @@ public class UserSelectedRecordTest
 
         Assert.That(removed, Is.True);
         Assert.That(record.GetSelectedCount(result), Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task ConcurrentAddRemoveAndGetSelectedCount_DoesNotThrow()
+    {
+        var record = new UserSelectedRecord();
+        var results = new[]
+        {
+            CreateResult("Chrome", "Browser", "ch"),
+            CreateResult("Code", "Editor", "co"),
+            CreateResult("Calc", "Utility", "ca")
+        };
+
+        var writers = Task.Run(() =>
+        {
+            for (var i = 0; i < 2000; i++)
+            {
+                var item = results[i % results.Length];
+                record.Add(item);
+                if (i % 5 == 0)
+                {
+                    record.Remove(item);
+                }
+            }
+        });
+
+        var readers = Task.Run(() =>
+        {
+            for (var i = 0; i < 2000; i++)
+            {
+                _ = record.GetSelectedCount(results[i % results.Length]);
+            }
+        });
+
+        await Task.WhenAll(writers, readers);
+        Assert.Pass();
     }
 
     private static Result CreateResult(string title, string subTitle, string search, string recordKey = null)
