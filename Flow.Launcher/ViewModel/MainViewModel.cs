@@ -610,8 +610,11 @@ namespace Flow.Launcher.ViewModel
                 Hide();
             }
 
-            // Record user selected result for result ranking
-            _userSelectedRecord.Add(result);
+            // Record user selected result for result ranking only for query results (not context menu or history)
+            if (queryResultsSelected && result is not LastOpenedHistoryResult)
+            {
+                _userSelectedRecord.Add(result);
+            }
         }
 
         private static IReadOnlyList<Result> DeepCloneResults(IReadOnlyList<Result> results, bool isDialogJump, CancellationToken token = default)
@@ -1410,6 +1413,10 @@ namespace Flow.Launcher.ViewModel
             {
                 List<Result> results = PluginManager.GetContextMenusForPlugin(selected);
                 results.Add(ContextMenuTopMost(selected));
+                if (ShouldShowClearSortData(selected))
+                {
+                    results.Add(ContextMenuClearSortData(selected));
+                }
                 results.Add(ContextMenuPluginSettings(selected));
                 results.Add(ContextMenuPluginInfo(selected));
 
@@ -1962,6 +1969,36 @@ namespace Flow.Launcher.ViewModel
             }
 
             return menu;
+        }
+
+        internal bool ShouldShowClearSortData(Result result)
+        {
+            return result != null
+                && result.AddSelectedCount
+                && _userSelectedRecord.GetSelectedCount(result) > 0;
+        }
+
+        private Result ContextMenuClearSortData(Result result)
+        {
+            return new Result
+            {
+                Title = Localize.clearSortData(),
+                IcoPath = Constant.DeleteIcon,
+                Glyph = new GlyphInfo(FontFamily: "/Resources/#Segoe Fluent Icons", Glyph: "\uE74D"),
+                PluginDirectory = Constant.ProgramDirectory,
+                Action = _ =>
+                {
+                    if (_userSelectedRecord.Remove(result))
+                    {
+                        _userSelectedRecordStorage.Save();
+                    }
+
+                    App.API.ShowMsg(Localize.success());
+                    App.API.ReQuery();
+                    return false;
+                },
+                OriginQuery = result.OriginQuery
+            };
         }
 
         private Result ContextMenuDeleteHistory(LastOpenedHistoryResult historyItem)
