@@ -78,7 +78,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
             return _reservedPatternMatcher.IsMatch(search)
                 ? AsyncEnumerable.Empty<SearchResult>()
                 : WrapInvalidOperationExceptionAsync(
-                    ExecuteWindowsIndexSearchAsync(search, connectionString, token),
+                    ExecuteWindowsIndexSearchAsync(search, connectionString, CancellationToken.None),
                     token);
         }
 

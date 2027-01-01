@@ -178,7 +178,11 @@ namespace Flow.Launcher.Test.Plugins
             static async IAsyncEnumerable<SearchResult> FailingIterator()
             {
                 await Task.CompletedTask;
-                yield return new SearchResult { FullPath = @"C:\example.txt", Type = ResultType.File };
+                yield return new SearchResult
+                {
+                    FullPath = @"C:\example.txt",
+                    Type = ResultType.File
+                };
                 throw new InvalidOperationException("Connection closed.");
             }
 
