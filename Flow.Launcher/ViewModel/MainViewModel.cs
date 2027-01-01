@@ -585,10 +585,11 @@ namespace Flow.Launcher.ViewModel
 
             var hideWindow = false;
             var isDialogJumpLeftClick = _isDialogJump && Settings.DialogJumpResultBehaviour == DialogJumpResultBehaviours.LeftClick;
+            var queuedHomePageHistoryRefresh = ShouldQueueHomePageHistoryRefresh(result, queryResultsSelected);
 
-            if (ShouldQueueHomePageHistoryRefresh(result, queryResultsSelected))
+            if (queuedHomePageHistoryRefresh)
             {
-                Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 1);
+                Interlocked.Increment(ref _pendingHomePageHistoryRefresh);
             }
 
             // For Dialog Jump and left click mode, we need to navigate to the path
@@ -617,7 +618,10 @@ namespace Flow.Launcher.ViewModel
                 }
                 catch
                 {
-                    Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0);
+                    if (queuedHomePageHistoryRefresh)
+                    {
+                        DecrementPendingHomePageHistoryRefresh();
+                    }
                     throw;
                 }
             }
@@ -627,7 +631,8 @@ namespace Flow.Launcher.ViewModel
             {
                 Hide();
             }
-            else if (!isDialogJumpLeftClick
+            else if (queuedHomePageHistoryRefresh
+                && !isDialogJumpLeftClick
                 && ConsumePendingHomePageHistoryRefresh()
                 && string.IsNullOrWhiteSpace(QueryText)
                 && QueryResultsSelected())
@@ -645,9 +650,23 @@ namespace Flow.Launcher.ViewModel
                 && Settings.HistoryStyle == HistoryStyle.LastOpened;
         }
 
+        private void DecrementPendingHomePageHistoryRefresh()
+        {
+            int current;
+            do
+            {
+                current = Volatile.Read(ref _pendingHomePageHistoryRefresh);
+                if (current <= 0)
+                {
+                    return;
+                }
+            }
+            while (Interlocked.CompareExchange(ref _pendingHomePageHistoryRefresh, current - 1, current) != current);
+        }
+
         private bool ConsumePendingHomePageHistoryRefresh()
         {
-            return Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0) == 1
+            return Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0) > 0
                 && !_isDialogJump
                 && Settings.ShowHistoryResultsForHomePage;
         }
@@ -2409,6 +2428,16 @@ namespace Flow.Launcher.ViewModel
 
         public async void Hide(bool reset = true)
         {
+            await HideAsync(reset, ChangeQueryTextAsync, HideWindowAsync);
+        }
+
+        internal async Task HideAsync(
+            bool reset,
+            Func<string, bool, Task> changeQueryTextAsync,
+            Func<Task> hideWindowAsync)
+        {
+            string deferredHomePageHistoryRefreshQuery = null;
+
             if (reset)
             {
                 lastHistoryIndex = 1;
@@ -2420,9 +2449,21 @@ namespace Flow.Launcher.ViewModel
 
                 BackToQueryResults();
 
-                await ApplyLastQueryModeOnHideAsync(ChangeQueryTextAsync);
+                deferredHomePageHistoryRefreshQuery = await ApplyLastQueryModeOnHideAsync(changeQueryTextAsync);
             }
 
+            await hideWindowAsync();
+
+            if (deferredHomePageHistoryRefreshQuery is not null
+                && QueryText == deferredHomePageHistoryRefreshQuery
+                && QueryResultsSelected())
+            {
+                await changeQueryTextAsync(deferredHomePageHistoryRefreshQuery, true);
+            }
+        }
+
+        private async Task HideWindowAsync()
+        {
             // When application is exiting, the Application.Current will be null
             Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -2469,21 +2510,29 @@ namespace Flow.Launcher.ViewModel
             VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = false });
         }
 
-        internal async Task ApplyLastQueryModeOnHideAsync(Func<string, bool, Task> changeQueryTextAsync)
+        private async Task<string> ApplyLastQueryModeOnHideAsync(Func<string, bool, Task> changeQueryTextAsync)
         {
             var shouldRefreshHomePageHistory = ConsumePendingHomePageHistoryRefresh();
+            string deferredRefreshQuery = null;
 
             switch (Settings.LastQueryMode)
             {
                 case LastQueryMode.Empty:
-                    await changeQueryTextAsync(string.Empty, shouldRefreshHomePageHistory);
+                    if (shouldRefreshHomePageHistory && QueryText == string.Empty)
+                    {
+                        deferredRefreshQuery = string.Empty;
+                    }
+                    else
+                    {
+                        await changeQueryTextAsync(string.Empty, false);
+                    }
                     break;
                 case LastQueryMode.Preserved:
                 case LastQueryMode.Selected:
                     LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
                     if (shouldRefreshHomePageHistory && string.IsNullOrWhiteSpace(QueryText))
                     {
-                        await changeQueryTextAsync(QueryText, true);
+                        deferredRefreshQuery = QueryText;
                     }
                     break;
                 case LastQueryMode.ActionKeywordPreserved:
@@ -2494,7 +2543,15 @@ namespace Flow.Launcher.ViewModel
                     {
                         newQuery += " ";
                     }
-                    await changeQueryTextAsync(newQuery, shouldRefreshHomePageHistory && string.IsNullOrEmpty(newQuery));
+
+                    if (shouldRefreshHomePageHistory && string.IsNullOrEmpty(newQuery) && QueryText == string.Empty)
+                    {
+                        deferredRefreshQuery = string.Empty;
+                    }
+                    else
+                    {
+                        await changeQueryTextAsync(newQuery, false);
+                    }
 
                     if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
                     {
@@ -2502,6 +2559,8 @@ namespace Flow.Launcher.ViewModel
                     }
                     break;
             }
+
+            return deferredRefreshQuery;
         }
 
 #pragma warning restore VSTHRD100 // Avoid async void methods

@@ -37,11 +37,11 @@ public class MainViewModelHomePageHistoryTest
     [TestCase(LastQueryMode.Selected)]
     [TestCase(LastQueryMode.ActionKeywordPreserved)]
     [TestCase(LastQueryMode.ActionKeywordSelected)]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenNoHistoryExecuted_DoesNotForceReQuery(LastQueryMode mode)
+    public async Task HideAsync_WhenNoHistoryExecuted_DoesNotForceReQuery(LastQueryMode mode)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: string.Empty);
 
-        var calls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (calls, _) = await RecordHideAsync(viewModel);
 
         Assert.That(calls.Any(c => c.IsReQuery), Is.False);
     }
@@ -51,63 +51,128 @@ public class MainViewModelHomePageHistoryTest
     [TestCase(LastQueryMode.Selected)]
     [TestCase(LastQueryMode.ActionKeywordPreserved)]
     [TestCase(LastQueryMode.ActionKeywordSelected)]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenHomePageHistoryExecuted_ForcesReQueryOnce(LastQueryMode mode)
+    public async Task HideAsync_WhenHomePageHistoryExecuted_HidesWindowBeforeForcingReQueryOnce(LastQueryMode mode)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: string.Empty);
         SetPendingHomePageHistoryRefresh(viewModel, true);
 
-        var firstCalls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (firstCalls, firstEvents) = await RecordHideAsync(viewModel);
         Assert.That(firstCalls, Is.EqualTo(new[] { (string.Empty, true) }));
+        Assert.That(firstEvents, Is.EqualTo(new[] { "hide-window", "query::True" }));
 
         // A subsequent Hide without executing a history item must not force another re-query.
-        var secondCalls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (secondCalls, _) = await RecordHideAsync(viewModel);
         Assert.That(secondCalls.Any(c => c.IsReQuery), Is.False);
     }
 
+    [TestCase(LastQueryMode.Empty)]
+    [TestCase(LastQueryMode.Preserved)]
+    [TestCase(LastQueryMode.Selected)]
+    [TestCase(LastQueryMode.ActionKeywordPreserved)]
+    [TestCase(LastQueryMode.ActionKeywordSelected)]
+    public async Task HideAsync_WhenSlowPluginBlocksForcedRefresh_CompletesWindowHideBeforeRefreshFinishes(LastQueryMode mode)
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: string.Empty);
+        SetPendingHomePageHistoryRefresh(viewModel, true);
+
+        var windowHidden = false;
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlowPlugin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var hideTask = viewModel.HideAsync(
+            reset: true,
+            changeQueryTextAsync: async (_, isReQuery) =>
+            {
+                if (isReQuery)
+                {
+                    Assert.That(windowHidden, Is.True);
+                    refreshStarted.TrySetResult();
+                    await releaseSlowPlugin.Task;
+                }
+            },
+            hideWindowAsync: () =>
+            {
+                windowHidden = true;
+                return Task.CompletedTask;
+            });
+
+        await refreshStarted.Task;
+        Assert.That(windowHidden, Is.True);
+        Assert.That(hideTask.IsCompleted, Is.False);
+
+        releaseSlowPlugin.SetResult();
+        await hideTask;
+    }
+
     [Test]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenShowHomePageDisabledButHistoryEnabled_StillForcesReQuery()
+    public async Task HideAsync_WhenQueryChangesDuringWindowHide_SkipsStaleForcedRefresh()
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
+        SetPendingHomePageHistoryRefresh(viewModel, true);
+
+        var calls = new List<(string QueryText, bool IsReQuery)>();
+        await viewModel.HideAsync(
+            reset: true,
+            changeQueryTextAsync: (text, isReQuery) =>
+            {
+                calls.Add((text, isReQuery));
+                return Task.CompletedTask;
+            },
+            hideWindowAsync: () =>
+            {
+                SetField(viewModel, "_queryText", "new query");
+                return Task.CompletedTask;
+            });
+
+        Assert.That(calls, Is.Empty);
+    }
+
+    [Test]
+    public async Task HideAsync_WhenShowHomePageDisabledButHistoryEnabled_StillForcesReQuery()
     {
         var settings = CreateHomePageHistorySettings(LastQueryMode.Empty, showHomePage: false);
         var viewModel = CreateViewModel(settings, queryText: string.Empty);
         SetPendingHomePageHistoryRefresh(viewModel, true);
 
-        var calls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (calls, events) = await RecordHideAsync(viewModel);
 
         Assert.That(calls, Is.EqualTo(new[] { (string.Empty, true) }));
+        Assert.That(events, Is.EqualTo(new[] { "hide-window", "query::True" }));
     }
 
     [TestCase(LastQueryMode.Preserved)]
     [TestCase(LastQueryMode.Selected)]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenPreservedQueryIsWhitespace_ForcesReQueryPreservingText(LastQueryMode mode)
+    public async Task HideAsync_WhenPreservedQueryIsWhitespace_HidesWindowBeforeForcingReQueryPreservingText(LastQueryMode mode)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: "   ");
         SetPendingHomePageHistoryRefresh(viewModel, true);
 
-        var calls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (calls, events) = await RecordHideAsync(viewModel);
 
         Assert.That(calls, Is.EqualTo(new[] { ("   ", true) }));
+        Assert.That(events, Is.EqualTo(new[] { "hide-window", "query:   :True" }));
     }
 
     [TestCase(LastQueryMode.Preserved)]
     [TestCase(LastQueryMode.Selected)]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenPreservedQueryIsNonEmpty_DoesNotOverwriteQuery(LastQueryMode mode)
+    public async Task HideAsync_WhenPreservedQueryIsNonEmpty_DoesNotOverwriteQuery(LastQueryMode mode)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: "existing query");
         SetPendingHomePageHistoryRefresh(viewModel, true);
 
-        var calls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (calls, _) = await RecordHideAsync(viewModel);
 
         Assert.That(calls, Is.Empty);
     }
 
     [TestCase(LastQueryMode.ActionKeywordPreserved)]
     [TestCase(LastQueryMode.ActionKeywordSelected)]
-    public async Task ApplyLastQueryModeOnHideAsync_WhenActionKeywordPresent_DoesNotForceReQuery(LastQueryMode mode)
+    public async Task HideAsync_WhenActionKeywordPresent_DoesNotForceReQuery(LastQueryMode mode)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(mode), queryText: "g search", lastQueryActionKeyword: "g");
         SetPendingHomePageHistoryRefresh(viewModel, true);
 
-        var calls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+        var (calls, _) = await RecordHideAsync(viewModel);
 
         Assert.That(calls, Is.EqualTo(new[] { ("g ", false) }));
     }
@@ -165,7 +230,7 @@ public class MainViewModelHomePageHistoryTest
                 // Simulate a plugin action calling HideMainWindow() inside ExecuteAsync:
                 // the selected count and pending refresh flag must already be set.
                 observedCountDuringExecute = userSelectedRecord.GetSelectedCount(second);
-                var hideCalls = await RecordApplyLastQueryModeOnHideAsync(viewModel);
+                var (hideCalls, _) = await RecordHideAsync(viewModel);
                 reQueryTriggeredDuringHide = hideCalls.Any(c => c.IsReQuery);
                 return false;
             });
@@ -233,6 +298,194 @@ public class MainViewModelHomePageHistoryTest
         Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.False);
     }
 
+    [Test]
+    public async Task OpenResultAsync_WhenOverlappingNonHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var historyItem = CreateHistoryResult(
+            "History",
+            "Last executed 10:00",
+            "history",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 0, 0),
+            asyncAction: async _ =>
+            {
+                firstEntered.TrySetResult();
+                return await releaseFirst.Task;
+            });
+
+        var failingNormalItem = new Result
+        {
+            Title = "Normal",
+            PluginID = "test-plugin",
+            OriginQuery = new Query { TrimmedQuery = "normal" },
+            AsyncAction = _ => throw new InvalidOperationException("boom")
+        };
+
+        PopulateHomePageResults(viewModel, [historyItem, failingNormalItem]);
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
+        var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
+        await firstEntered.Task;
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("1"));
+
+        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
+
+        var (hideCalls, _) = await RecordHideAsync(viewModel);
+        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
+
+        releaseFirst.SetResult(false);
+        await firstExecution;
+    }
+
+    [Test]
+    public async Task OpenResultAsync_WhenOverlappingNonHistoryReturnsFalse_PreservesInFlightHistoryRefresh()
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var historyItem = CreateHistoryResult(
+            "History",
+            "Last executed 10:00",
+            "history",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 0, 0),
+            asyncAction: async _ =>
+            {
+                firstEntered.TrySetResult();
+                return await releaseFirst.Task;
+            });
+
+        var nonHidingNormalItem = new Result
+        {
+            Title = "Normal",
+            PluginID = "test-plugin",
+            OriginQuery = new Query { TrimmedQuery = "normal" },
+            AsyncAction = _ => ValueTask.FromResult(false)
+        };
+
+        PopulateHomePageResults(viewModel, [historyItem, nonHidingNormalItem]);
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
+        var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
+        await firstEntered.Task;
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
+        await viewModel.OpenResultCommand.ExecuteAsync("1");
+
+        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
+
+        var (hideCalls, _) = await RecordHideAsync(viewModel);
+        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
+
+        releaseFirst.SetResult(false);
+        await firstExecution;
+    }
+
+    [Test]
+    public async Task OpenResultAsync_WhenOverlappingHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var firstHistoryItem = CreateHistoryResult(
+            "First",
+            "Last executed 10:05",
+            "first",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 5, 0),
+            asyncAction: async _ =>
+            {
+                firstEntered.TrySetResult();
+                return await releaseFirst.Task;
+            });
+
+        var failingHistoryItem = CreateHistoryResult(
+            "Second",
+            "Last executed 10:00",
+            "second",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 0, 0),
+            asyncAction: _ => throw new InvalidOperationException("boom"));
+
+        PopulateHomePageResults(viewModel, [firstHistoryItem, failingHistoryItem]);
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
+        var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
+        await firstEntered.Task;
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("1"));
+
+        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
+
+        var (hideCalls, _) = await RecordHideAsync(viewModel);
+        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
+
+        releaseFirst.SetResult(false);
+        await firstExecution;
+    }
+
+    [Test]
+    public async Task OpenResultAsync_WhenHistoryHidesBeforeThrowing_DoesNotUnderflowSubsequentRefresh()
+    {
+        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
+
+        var hideThenThrowItem = CreateHistoryResult(
+            "HideThenThrow",
+            "Last executed 10:00",
+            "first",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 0, 0),
+            asyncAction: async _ =>
+            {
+                await RecordHideAsync(viewModel);
+                throw new InvalidOperationException("after hide");
+            });
+
+        var nextHistoryItem = CreateHistoryResult(
+            "Next",
+            "Last executed 10:05",
+            "next",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 5, 0),
+            asyncAction: _ => ValueTask.FromResult(false));
+
+        PopulateHomePageResults(viewModel, [hideThenThrowItem, nextHistoryItem]);
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("0"));
+        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.False);
+
+        // Next history execution must still queue a refresh normally (no negative counter underflow).
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        nextHistoryItem.AsyncAction = async _ =>
+        {
+            secondEntered.TrySetResult();
+            return await releaseSecond.Task;
+        };
+
+        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
+        var secondExecution = viewModel.OpenResultCommand.ExecuteAsync("1");
+        await secondEntered.Task;
+
+        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
+
+        var (hideCalls, _) = await RecordHideAsync(viewModel);
+        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
+
+        releaseSecond.SetResult(false);
+        await secondExecution;
+    }
+
     private static Settings CreateHomePageHistorySettings(LastQueryMode mode, bool showHomePage = true)
     {
         return new Settings
@@ -244,15 +497,24 @@ public class MainViewModelHomePageHistoryTest
         };
     }
 
-    private static async Task<List<(string QueryText, bool IsReQuery)>> RecordApplyLastQueryModeOnHideAsync(MainViewModel viewModel)
+    private static async Task<(List<(string QueryText, bool IsReQuery)> Calls, List<string> Events)> RecordHideAsync(MainViewModel viewModel)
     {
         var calls = new List<(string QueryText, bool IsReQuery)>();
-        await viewModel.ApplyLastQueryModeOnHideAsync((text, isReQuery) =>
-        {
-            calls.Add((text, isReQuery));
-            return Task.CompletedTask;
-        });
-        return calls;
+        var events = new List<string>();
+        await viewModel.HideAsync(
+            reset: true,
+            changeQueryTextAsync: (text, isReQuery) =>
+            {
+                calls.Add((text, isReQuery));
+                events.Add($"query:{text}:{isReQuery}");
+                return Task.CompletedTask;
+            },
+            hideWindowAsync: () =>
+            {
+                events.Add("hide-window");
+                return Task.CompletedTask;
+            });
+        return (calls, events);
     }
 
     private static LastOpenedHistoryResult CreateHistoryResult(
@@ -324,7 +586,7 @@ public class MainViewModelHomePageHistoryTest
     {
         var field = typeof(MainViewModel).GetField("_pendingHomePageHistoryRefresh", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.That(field, Is.Not.Null);
-        return (int)field.GetValue(viewModel) == 1;
+        return (int)field.GetValue(viewModel) > 0;
     }
 
     private static void SetAppApi(IPublicAPI api)
