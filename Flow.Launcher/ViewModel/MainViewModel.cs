@@ -68,6 +68,7 @@ namespace Flow.Launcher.ViewModel
         };
 
         private bool _taskbarShownByFlow = false;
+        private int _pendingHomePageHistoryRefresh;
 
         private sealed record ResultsQuerySelection(
             ResultsViewModel Source,
@@ -567,10 +568,11 @@ namespace Flow.Launcher.ViewModel
                 return;
             }
 
-            // New history result must be recorded before ExecuteAsync and Hide() is called, otherwise when in 'Empty Last Query' query style mode
-            // the QueryAsync call will reconstruct the result list without the new item.
+            // New history result and selected count must be recorded before ExecuteAsync and Hide() are called,
+            // otherwise when in 'Empty Last Query' query style mode (or when a Home Page history result is executed)
+            // the QueryAsync call will reconstruct the result list without the new item or updated ranking.
             // This must happen before ExecuteAsync because some plugin actions call HideMainWindow() inside their action,
-            // which triggers a home query that reads history before _history.Add would have been called.
+            // which triggers a home query that reads history and ranking before ExecuteAsync returns.
             // Also, add item to history only if it is from results but not context menu or history.
             if (queryResultsSelected)
             {
@@ -578,8 +580,16 @@ namespace Flow.Launcher.ViewModel
                 lastHistoryIndex = 1;
             }
 
+            // Record user selected result for result ranking
+            _userSelectedRecord.Add(result);
+
             var hideWindow = false;
             var isDialogJumpLeftClick = _isDialogJump && Settings.DialogJumpResultBehaviour == DialogJumpResultBehaviours.LeftClick;
+
+            if (ShouldQueueHomePageHistoryRefresh(result, queryResultsSelected))
+            {
+                Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 1);
+            }
 
             // For Dialog Jump and left click mode, we need to navigate to the path
             if (isDialogJumpLeftClick)
@@ -597,11 +607,19 @@ namespace Flow.Launcher.ViewModel
             // For query mode, we execute the result
             else
             {
-                hideWindow = await result.ExecuteAsync(new ActionContext
+                try
                 {
-                    // not null means pressing modifier key + number, should ignore the modifier key
-                    SpecialKeyState = index is not null ? SpecialKeyState.Default : GlobalHotkey.CheckModifiers()
-                }).ConfigureAwait(false);
+                    hideWindow = await result.ExecuteAsync(new ActionContext
+                    {
+                        // not null means pressing modifier key + number, should ignore the modifier key
+                        SpecialKeyState = index is not null ? SpecialKeyState.Default : GlobalHotkey.CheckModifiers()
+                    }).ConfigureAwait(false);
+                }
+                catch
+                {
+                    Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0);
+                    throw;
+                }
             }
 
             // Only hide for query results (not Dialog Jump left-click mode)
@@ -609,9 +627,29 @@ namespace Flow.Launcher.ViewModel
             {
                 Hide();
             }
+            else if (!isDialogJumpLeftClick
+                && ConsumePendingHomePageHistoryRefresh()
+                && string.IsNullOrWhiteSpace(QueryText)
+                && QueryResultsSelected())
+            {
+                await ChangeQueryTextAsync(QueryText, isReQuery: true).ConfigureAwait(false);
+            }
+        }
 
-            // Record user selected result for result ranking
-            _userSelectedRecord.Add(result);
+        internal bool ShouldQueueHomePageHistoryRefresh(Result result, bool queryResultsSelected)
+        {
+            return queryResultsSelected
+                && !_isDialogJump
+                && result is LastOpenedHistoryResult
+                && Settings.ShowHistoryResultsForHomePage
+                && Settings.HistoryStyle == HistoryStyle.LastOpened;
+        }
+
+        private bool ConsumePendingHomePageHistoryRefresh()
+        {
+            return Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0) == 1
+                && !_isDialogJump
+                && Settings.ShowHistoryResultsForHomePage;
         }
 
         private static IReadOnlyList<Result> DeepCloneResults(IReadOnlyList<Result> results, bool isDialogJump, CancellationToken token = default)
@@ -2382,27 +2420,7 @@ namespace Flow.Launcher.ViewModel
 
                 BackToQueryResults();
 
-                switch (Settings.LastQueryMode)
-                {
-                    case LastQueryMode.Empty:
-                        await ChangeQueryTextAsync(string.Empty);
-                        break;
-                    case LastQueryMode.Preserved:
-                    case LastQueryMode.Selected:
-                        LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
-                        break;
-                    case LastQueryMode.ActionKeywordPreserved:
-                    case LastQueryMode.ActionKeywordSelected:
-                        var newQuery = _lastQuery.ActionKeyword;
-
-                        if (!string.IsNullOrEmpty(newQuery))
-                            newQuery += " ";
-                        await ChangeQueryTextAsync(newQuery);
-
-                        if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
-                            LastQuerySelected = false;
-                        break;
-                }
+                await ApplyLastQueryModeOnHideAsync(ChangeQueryTextAsync);
             }
 
             // When application is exiting, the Application.Current will be null
@@ -2449,6 +2467,41 @@ namespace Flow.Launcher.ViewModel
             MainWindowVisibilityStatus = false;
             MainWindowVisibility = Visibility.Collapsed;
             VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = false });
+        }
+
+        internal async Task ApplyLastQueryModeOnHideAsync(Func<string, bool, Task> changeQueryTextAsync)
+        {
+            var shouldRefreshHomePageHistory = ConsumePendingHomePageHistoryRefresh();
+
+            switch (Settings.LastQueryMode)
+            {
+                case LastQueryMode.Empty:
+                    await changeQueryTextAsync(string.Empty, shouldRefreshHomePageHistory);
+                    break;
+                case LastQueryMode.Preserved:
+                case LastQueryMode.Selected:
+                    LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
+                    if (shouldRefreshHomePageHistory && string.IsNullOrWhiteSpace(QueryText))
+                    {
+                        await changeQueryTextAsync(QueryText, true);
+                    }
+                    break;
+                case LastQueryMode.ActionKeywordPreserved:
+                case LastQueryMode.ActionKeywordSelected:
+                    var newQuery = _lastQuery?.ActionKeyword ?? string.Empty;
+
+                    if (!string.IsNullOrEmpty(newQuery))
+                    {
+                        newQuery += " ";
+                    }
+                    await changeQueryTextAsync(newQuery, shouldRefreshHomePageHistory && string.IsNullOrEmpty(newQuery));
+
+                    if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
+                    {
+                        LastQuerySelected = false;
+                    }
+                    break;
+            }
         }
 
 #pragma warning restore VSTHRD100 // Avoid async void methods
