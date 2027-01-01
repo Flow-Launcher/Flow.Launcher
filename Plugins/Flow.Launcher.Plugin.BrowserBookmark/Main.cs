@@ -65,7 +65,9 @@ public class Main : ISettingProvider, IPlugin, IReloadable, IPluginI18n, IContex
     {
         if (Context.CurrentPluginMetadata.Disabled)
         {
-            // Don't load or monitor files if disabled
+            // Don't load or monitor files if disabled. Load them again when the plugin is enabled.
+            _cachedBookmarks = [];
+            _initialized = false;
             return;
         }
 
@@ -200,7 +202,7 @@ public class Main : ISettingProvider, IPlugin, IReloadable, IPluginI18n, IContex
 
     public static void ReloadAllBookmarks(bool disposeFileWatchers = true)
     {
-        _cachedBookmarks.Clear();
+        // Keep the current bookmarks until the new ones are loaded, so that they can still be searched meanwhile
         if (disposeFileWatchers)
             DisposeFileWatchers();
         LoadBookmarksIfEnabled();
