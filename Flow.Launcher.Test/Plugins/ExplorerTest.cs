@@ -1,5 +1,6 @@
 ﻿using Flow.Launcher.Plugin;
 using Flow.Launcher.Plugin.Explorer;
+using Flow.Launcher.Plugin.Explorer.Exceptions;
 using Flow.Launcher.Plugin.Explorer.Search;
 using Flow.Launcher.Plugin.Explorer.Search.DirectoryInfo;
 using Flow.Launcher.Plugin.Explorer.Search.WindowsIndex;
@@ -7,9 +8,12 @@ using Flow.Launcher.Plugin.SharedCommands;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
 using static Flow.Launcher.Plugin.Explorer.Search.SearchManager;
 
 namespace Flow.Launcher.Test.Plugins
@@ -141,6 +145,67 @@ namespace Flow.Launcher.Test.Plugins
             ClassicAssert.IsTrue(resultString == expectedString,
                 $"Expected query string: {expectedString}{Environment.NewLine} " +
                 $"Actual string was: {resultString}{Environment.NewLine}");
+        }
+
+        [SupportedOSPlatform("windows7.0")]
+        [Test]
+        public void GivenWindowsIndexSearch_WhenProviderIsNotRegistered_ThenSearchExceptionShouldBeThrown()
+        {
+            // Given
+            var results = WindowsIndex.WindowsIndexSearchAsync(
+                "Provider=Flow.Launcher.Test.MissingProvider;",
+                "SELECT System.ItemUrl FROM SystemIndex",
+                CancellationToken.None);
+
+            // When
+            var exception = Assert.ThrowsAsync<SearchException>(async () =>
+            {
+                await foreach (var _ in results)
+                {
+                }
+            });
+
+            // Then
+            ClassicAssert.AreEqual("Windows Index", exception.EngineName);
+            ClassicAssert.IsInstanceOf<InvalidOperationException>(exception.InnerException);
+            ClassicAssert.AreEqual(exception.InnerException.Message, exception.Message);
+        }
+
+        [Test]
+        public void GivenWindowsIndexSearch_WhenIteratorThrowsInvalidOperationExceptionDuringEnumeration_ThenSearchExceptionShouldBeThrown()
+        {
+            // Given
+            static async IAsyncEnumerable<SearchResult> FailingIterator()
+            {
+                await Task.CompletedTask;
+                yield return new SearchResult
+                {
+                    FullPath = @"C:\example.txt",
+                    Type = ResultType.File
+                };
+                throw new InvalidOperationException("Connection closed.");
+            }
+
+            var yielded = new List<SearchResult>();
+            var results = WindowsIndex.WrapInvalidOperationExceptionAsync(
+                FailingIterator(),
+                CancellationToken.None);
+
+            // When
+            var exception = Assert.ThrowsAsync<SearchException>(async () =>
+            {
+                await foreach (var item in results)
+                {
+                    yielded.Add(item);
+                }
+            });
+
+            // Then
+            ClassicAssert.AreEqual(1, yielded.Count);
+            ClassicAssert.AreEqual(@"C:\example.txt", yielded[0].FullPath);
+            ClassicAssert.AreEqual("Windows Index", exception.EngineName);
+            ClassicAssert.IsInstanceOf<InvalidOperationException>(exception.InnerException);
+            ClassicAssert.AreEqual("Connection closed.", exception.Message);
         }
 
         public static void GivenQuery_WhenActionKeywordForFileContentSearchExists_ThenFileContentSearchRequiredShouldReturnTrue()

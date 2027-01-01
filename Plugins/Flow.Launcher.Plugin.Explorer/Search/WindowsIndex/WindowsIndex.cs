@@ -75,16 +75,36 @@ namespace Flow.Launcher.Plugin.Explorer.Search.WindowsIndex
             string search,
             CancellationToken token)
         {
-            try
-            {
+            return _reservedPatternMatcher.IsMatch(search)
+                ? AsyncEnumerable.Empty<SearchResult>()
+                : WrapInvalidOperationExceptionAsync(
+                    ExecuteWindowsIndexSearchAsync(search, connectionString, CancellationToken.None),
+                    token);
+        }
 
-                return _reservedPatternMatcher.IsMatch(search)
-                    ? AsyncEnumerable.Empty<SearchResult>()
-                    : ExecuteWindowsIndexSearchAsync(search, connectionString, token);
-            }
-            catch (InvalidOperationException e)
+        internal static async IAsyncEnumerable<SearchResult> WrapInvalidOperationExceptionAsync(
+            IAsyncEnumerable<SearchResult> source,
+            [EnumeratorCancellation] CancellationToken token)
+        {
+            await using var enumerator = source.GetAsyncEnumerator(token);
+            while (true)
             {
-                throw new SearchException("Windows Index", e.Message, e);
+                bool hasNext;
+                try
+                {
+                    hasNext = await enumerator.MoveNextAsync();
+                }
+                catch (InvalidOperationException e)
+                {
+                    throw new SearchException("Windows Index", e.Message, e);
+                }
+
+                if (!hasNext)
+                {
+                    yield break;
+                }
+
+                yield return enumerator.Current;
             }
         }
 
