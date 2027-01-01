@@ -109,6 +109,21 @@ namespace Flow.Launcher.Storage
                 recordsWithQuery[keyWithoutQuery]++;
         }
 
+        public bool Remove(Result result)
+        {
+            if (result == null)
+            {
+                return false;
+            }
+
+            TransformOldRecords();
+
+            var removedWithQuery = recordsWithQuery.Remove(GenerateQueryAndResultHashCode(result.OriginQuery, result));
+            var removedWithoutQuery = recordsWithQuery.Remove(GenerateResultHashCode(result));
+
+            return removedWithQuery || removedWithoutQuery;
+        }
+
         public int GetSelectedCount(Result result)
         {
             var selectedCount = 0;
