@@ -643,7 +643,7 @@ namespace Flow.Launcher.ViewModel
 
             if (string.IsNullOrWhiteSpace(QueryText) && QueryResultsSelected())
             {
-                if (ConsumePendingHomePageHistoryRefresh())
+                if (TryConsumePendingHomePageHistoryRefresh(pendingRefreshToken))
                 {
                     await ChangeQueryTextAsync(QueryText, isReQuery: true);
                 }
@@ -682,16 +682,28 @@ namespace Flow.Launcher.ViewModel
 
         private void ClearPendingHomePageHistoryRefresh(long token)
         {
+            TryRemovePendingHomePageHistoryRefresh(token);
+        }
+
+        private bool TryRemovePendingHomePageHistoryRefresh(long token)
+        {
             if (token == 0)
             {
-                return;
+                return false;
             }
 
             var pendingRefreshes = GetPendingHomePageHistoryRefreshes();
             lock (pendingRefreshes)
             {
-                pendingRefreshes.Remove(token);
+                return pendingRefreshes.Remove(token);
             }
+        }
+
+        private bool TryConsumePendingHomePageHistoryRefresh(long token)
+        {
+            return TryRemovePendingHomePageHistoryRefresh(token)
+                && !_isDialogJump
+                && Settings.ShowHistoryResultsForHomePage;
         }
 
         private bool ConsumePendingHomePageHistoryRefresh()

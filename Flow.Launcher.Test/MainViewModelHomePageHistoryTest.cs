@@ -371,12 +371,13 @@ public class MainViewModelHomePageHistoryTest
             expectSecondThrow: false);
     }
 
-    [Test]
-    public async Task OpenResultAsync_WhenEarlierHistoryHidesThenThrowsAfterNewerStarts_PreservesNewerRefresh()
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task OpenResultAsync_WhenEarlierHistoryHidesThenFinishesAfterNewerStarts_PreservesNewerRefresh(bool firstThrows)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
         var firstHid = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirstThrow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSecond = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -390,8 +391,13 @@ public class MainViewModelHomePageHistoryTest
             {
                 await RecordHideAsync(viewModel);
                 firstHid.TrySetResult();
-                await releaseFirstThrow.Task;
-                throw new InvalidOperationException("late failure after hide");
+                await releaseFirstFinish.Task;
+                if (firstThrows)
+                {
+                    throw new InvalidOperationException("late failure after hide");
+                }
+
+                return false;
             });
 
         var secondItem = CreateHistoryResult(
@@ -416,9 +422,16 @@ public class MainViewModelHomePageHistoryTest
         var secondExecution = viewModel.OpenResultCommand.ExecuteAsync("1");
         await secondEntered.Task;
 
-        // First invocation throws after its token was already consumed and after second queued its own token.
-        releaseFirstThrow.SetResult();
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await firstExecution);
+        // First invocation finishes after its token was already consumed and after second queued its own token.
+        releaseFirstFinish.SetResult();
+        if (firstThrows)
+        {
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await firstExecution);
+        }
+        else
+        {
+            await firstExecution;
+        }
 
         Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
 
