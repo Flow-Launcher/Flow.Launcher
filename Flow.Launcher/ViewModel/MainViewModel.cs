@@ -628,17 +628,29 @@ namespace Flow.Launcher.ViewModel
             }
             else if (pendingRefreshToken != 0 && !isDialogJumpLeftClick)
             {
-                if (string.IsNullOrWhiteSpace(QueryText) && QueryResultsSelected())
+                await RefreshHomePageHistoryIfStillActiveAsync(pendingRefreshToken).ConfigureAwait(false);
+            }
+        }
+
+        private async Task RefreshHomePageHistoryIfStillActiveAsync(long pendingRefreshToken)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher is not null && !dispatcher.CheckAccess())
+            {
+                await await dispatcher.InvokeAsync(() => RefreshHomePageHistoryIfStillActiveAsync(pendingRefreshToken));
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(QueryText) && QueryResultsSelected())
+            {
+                if (ConsumePendingHomePageHistoryRefresh())
                 {
-                    if (ConsumePendingHomePageHistoryRefresh())
-                    {
-                        await ChangeQueryTextAsync(QueryText, isReQuery: true).ConfigureAwait(false);
-                    }
+                    await ChangeQueryTextAsync(QueryText, isReQuery: true);
                 }
-                else
-                {
-                    ClearPendingHomePageHistoryRefresh(pendingRefreshToken);
-                }
+            }
+            else
+            {
+                ClearPendingHomePageHistoryRefresh(pendingRefreshToken);
             }
         }
 
@@ -2480,11 +2492,29 @@ namespace Flow.Launcher.ViewModel
 
             await hideWindowAsync();
 
-            if (deferredHomePageHistoryRefresh.ShouldRefresh
-                && QueryText == deferredHomePageHistoryRefresh.QueryText
-                && QueryResultsSelected())
+            if (deferredHomePageHistoryRefresh.ShouldRefresh)
             {
-                await changeQueryTextAsync(deferredHomePageHistoryRefresh.QueryText, true);
+                await RefreshDeferredHomePageHistoryAsync(
+                    deferredHomePageHistoryRefresh.QueryText,
+                    changeQueryTextAsync);
+            }
+        }
+
+        private async Task RefreshDeferredHomePageHistoryAsync(
+            string expectedQueryText,
+            Func<string, bool, Task> changeQueryTextAsync)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher is not null && !dispatcher.CheckAccess())
+            {
+                await await dispatcher.InvokeAsync(() =>
+                    RefreshDeferredHomePageHistoryAsync(expectedQueryText, changeQueryTextAsync));
+                return;
+            }
+
+            if (QueryText == expectedQueryText && QueryResultsSelected())
+            {
+                await changeQueryTextAsync(expectedQueryText, true);
             }
         }
 

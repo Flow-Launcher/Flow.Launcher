@@ -96,11 +96,24 @@ public class MainViewModelHomePageHistoryTest
                 return Task.CompletedTask;
             });
 
-        await refreshStarted.Task;
-        Assert.That(windowHidden, Is.True);
-        Assert.That(hideTask.IsCompleted, Is.False);
+        try
+        {
+            var completed = await Task.WhenAny(refreshStarted.Task, hideTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            if (completed == hideTask)
+            {
+                await hideTask;
+                Assert.Fail("HideAsync completed before the forced refresh started.");
+            }
 
-        releaseSlowPlugin.SetResult();
+            Assert.That(completed, Is.SameAs(refreshStarted.Task), "Timed out waiting for the forced refresh to start.");
+            Assert.That(windowHidden, Is.True);
+            Assert.That(hideTask.IsCompleted, Is.False);
+        }
+        finally
+        {
+            releaseSlowPlugin.TrySetResult();
+        }
+
         await hideTask;
     }
 
