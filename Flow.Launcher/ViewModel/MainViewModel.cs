@@ -68,7 +68,8 @@ namespace Flow.Launcher.ViewModel
         };
 
         private bool _taskbarShownByFlow = false;
-        private int _pendingHomePageHistoryRefresh;
+        private HashSet<long> _pendingHomePageHistoryRefreshes = [];
+        private long _nextHomePageHistoryRefreshToken;
 
         private sealed record ResultsQuerySelection(
             ResultsViewModel Source,
@@ -585,12 +586,9 @@ namespace Flow.Launcher.ViewModel
 
             var hideWindow = false;
             var isDialogJumpLeftClick = _isDialogJump && Settings.DialogJumpResultBehaviour == DialogJumpResultBehaviours.LeftClick;
-            var queuedHomePageHistoryRefresh = ShouldQueueHomePageHistoryRefresh(result, queryResultsSelected);
-
-            if (queuedHomePageHistoryRefresh)
-            {
-                Interlocked.Increment(ref _pendingHomePageHistoryRefresh);
-            }
+            var pendingRefreshToken = ShouldQueueHomePageHistoryRefresh(result, queryResultsSelected)
+                ? QueueHomePageHistoryRefresh()
+                : 0;
 
             // For Dialog Jump and left click mode, we need to navigate to the path
             if (isDialogJumpLeftClick)
@@ -618,10 +616,7 @@ namespace Flow.Launcher.ViewModel
                 }
                 catch
                 {
-                    if (queuedHomePageHistoryRefresh)
-                    {
-                        DecrementPendingHomePageHistoryRefresh();
-                    }
+                    ClearPendingHomePageHistoryRefresh(pendingRefreshToken);
                     throw;
                 }
             }
@@ -631,13 +626,19 @@ namespace Flow.Launcher.ViewModel
             {
                 Hide();
             }
-            else if (queuedHomePageHistoryRefresh
-                && !isDialogJumpLeftClick
-                && ConsumePendingHomePageHistoryRefresh()
-                && string.IsNullOrWhiteSpace(QueryText)
-                && QueryResultsSelected())
+            else if (pendingRefreshToken != 0 && !isDialogJumpLeftClick)
             {
-                await ChangeQueryTextAsync(QueryText, isReQuery: true).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(QueryText) && QueryResultsSelected())
+                {
+                    if (ConsumePendingHomePageHistoryRefresh())
+                    {
+                        await ChangeQueryTextAsync(QueryText, isReQuery: true).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    ClearPendingHomePageHistoryRefresh(pendingRefreshToken);
+                }
             }
         }
 
@@ -650,23 +651,48 @@ namespace Flow.Launcher.ViewModel
                 && Settings.HistoryStyle == HistoryStyle.LastOpened;
         }
 
-        private void DecrementPendingHomePageHistoryRefresh()
+        private HashSet<long> GetPendingHomePageHistoryRefreshes()
         {
-            int current;
-            do
+            return LazyInitializer.EnsureInitialized(ref _pendingHomePageHistoryRefreshes, static () => []);
+        }
+
+        private long QueueHomePageHistoryRefresh()
+        {
+            var token = Interlocked.Increment(ref _nextHomePageHistoryRefreshToken);
+            var pendingRefreshes = GetPendingHomePageHistoryRefreshes();
+            lock (pendingRefreshes)
             {
-                current = Volatile.Read(ref _pendingHomePageHistoryRefresh);
-                if (current <= 0)
-                {
-                    return;
-                }
+                pendingRefreshes.Add(token);
             }
-            while (Interlocked.CompareExchange(ref _pendingHomePageHistoryRefresh, current - 1, current) != current);
+
+            return token;
+        }
+
+        private void ClearPendingHomePageHistoryRefresh(long token)
+        {
+            if (token == 0)
+            {
+                return;
+            }
+
+            var pendingRefreshes = GetPendingHomePageHistoryRefreshes();
+            lock (pendingRefreshes)
+            {
+                pendingRefreshes.Remove(token);
+            }
         }
 
         private bool ConsumePendingHomePageHistoryRefresh()
         {
-            return Interlocked.Exchange(ref _pendingHomePageHistoryRefresh, 0) > 0
+            bool hasPendingRefresh;
+            var pendingRefreshes = GetPendingHomePageHistoryRefreshes();
+            lock (pendingRefreshes)
+            {
+                hasPendingRefresh = pendingRefreshes.Count > 0;
+                pendingRefreshes.Clear();
+            }
+
+            return hasPendingRefresh
                 && !_isDialogJump
                 && Settings.ShowHistoryResultsForHomePage;
         }
@@ -2436,7 +2462,7 @@ namespace Flow.Launcher.ViewModel
             Func<string, bool, Task> changeQueryTextAsync,
             Func<Task> hideWindowAsync)
         {
-            string deferredHomePageHistoryRefreshQuery = null;
+            var deferredHomePageHistoryRefresh = (ShouldRefresh: false, QueryText: string.Empty);
 
             if (reset)
             {
@@ -2449,16 +2475,16 @@ namespace Flow.Launcher.ViewModel
 
                 BackToQueryResults();
 
-                deferredHomePageHistoryRefreshQuery = await ApplyLastQueryModeOnHideAsync(changeQueryTextAsync);
+                deferredHomePageHistoryRefresh = await ApplyLastQueryModeOnHideAsync(changeQueryTextAsync);
             }
 
             await hideWindowAsync();
 
-            if (deferredHomePageHistoryRefreshQuery is not null
-                && QueryText == deferredHomePageHistoryRefreshQuery
+            if (deferredHomePageHistoryRefresh.ShouldRefresh
+                && QueryText == deferredHomePageHistoryRefresh.QueryText
                 && QueryResultsSelected())
             {
-                await changeQueryTextAsync(deferredHomePageHistoryRefreshQuery, true);
+                await changeQueryTextAsync(deferredHomePageHistoryRefresh.QueryText, true);
             }
         }
 
@@ -2510,29 +2536,23 @@ namespace Flow.Launcher.ViewModel
             VisibilityChanged?.Invoke(this, new VisibilityChangedEventArgs { IsVisible = false });
         }
 
-        private async Task<string> ApplyLastQueryModeOnHideAsync(Func<string, bool, Task> changeQueryTextAsync)
+        private async Task<(bool ShouldRefresh, string QueryText)> ApplyLastQueryModeOnHideAsync(
+            Func<string, bool, Task> changeQueryTextAsync)
         {
             var shouldRefreshHomePageHistory = ConsumePendingHomePageHistoryRefresh();
-            string deferredRefreshQuery = null;
+            var deferredRefresh = (ShouldRefresh: false, QueryText: string.Empty);
 
             switch (Settings.LastQueryMode)
             {
                 case LastQueryMode.Empty:
-                    if (shouldRefreshHomePageHistory && QueryText == string.Empty)
-                    {
-                        deferredRefreshQuery = string.Empty;
-                    }
-                    else
-                    {
-                        await changeQueryTextAsync(string.Empty, false);
-                    }
+                    deferredRefresh = await ApplyOrDeferQueryChangeAsync(string.Empty);
                     break;
                 case LastQueryMode.Preserved:
                 case LastQueryMode.Selected:
                     LastQuerySelected = Settings.LastQueryMode == LastQueryMode.Preserved;
                     if (shouldRefreshHomePageHistory && string.IsNullOrWhiteSpace(QueryText))
                     {
-                        deferredRefreshQuery = QueryText;
+                        deferredRefresh = (true, QueryText);
                     }
                     break;
                 case LastQueryMode.ActionKeywordPreserved:
@@ -2544,14 +2564,7 @@ namespace Flow.Launcher.ViewModel
                         newQuery += " ";
                     }
 
-                    if (shouldRefreshHomePageHistory && string.IsNullOrEmpty(newQuery) && QueryText == string.Empty)
-                    {
-                        deferredRefreshQuery = string.Empty;
-                    }
-                    else
-                    {
-                        await changeQueryTextAsync(newQuery, false);
-                    }
+                    deferredRefresh = await ApplyOrDeferQueryChangeAsync(newQuery);
 
                     if (Settings.LastQueryMode == LastQueryMode.ActionKeywordSelected)
                     {
@@ -2560,7 +2573,18 @@ namespace Flow.Launcher.ViewModel
                     break;
             }
 
-            return deferredRefreshQuery;
+            return deferredRefresh;
+
+            async Task<(bool ShouldRefresh, string QueryText)> ApplyOrDeferQueryChangeAsync(string targetQuery)
+            {
+                if (shouldRefreshHomePageHistory && string.IsNullOrEmpty(targetQuery) && QueryText == string.Empty)
+                {
+                    return (true, string.Empty);
+                }
+
+                await changeQueryTextAsync(targetQuery, false);
+                return (false, string.Empty);
+            }
         }
 
 #pragma warning restore VSTHRD100 // Avoid async void methods

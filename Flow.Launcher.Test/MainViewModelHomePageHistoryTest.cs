@@ -299,97 +299,126 @@ public class MainViewModelHomePageHistoryTest
     }
 
     [Test]
-    public async Task OpenResultAsync_WhenOverlappingNonHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    public Task OpenResultAsync_WhenOverlappingNonHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    {
+        return AssertOverlappingExecutionPreservesInFlightHistoryRefreshAsync(
+            createSecondItem: _ => new Result
+            {
+                Title = "Normal",
+                PluginID = "test-plugin",
+                OriginQuery = new Query { TrimmedQuery = "normal" },
+                AsyncAction = _ => throw new InvalidOperationException("boom")
+            },
+            expectSecondThrow: true);
+    }
+
+    [Test]
+    public Task OpenResultAsync_WhenOverlappingNonHistoryReturnsFalse_PreservesInFlightHistoryRefresh()
+    {
+        return AssertOverlappingExecutionPreservesInFlightHistoryRefreshAsync(
+            createSecondItem: _ => new Result
+            {
+                Title = "Normal",
+                PluginID = "test-plugin",
+                OriginQuery = new Query { TrimmedQuery = "normal" },
+                AsyncAction = _ => ValueTask.FromResult(false)
+            },
+            expectSecondThrow: false);
+    }
+
+    [Test]
+    public Task OpenResultAsync_WhenOverlappingHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    {
+        return AssertOverlappingExecutionPreservesInFlightHistoryRefreshAsync(
+            createSecondItem: _ => CreateHistoryResult(
+                "Second",
+                "Last executed 10:00",
+                "second",
+                recordKey: null,
+                new DateTime(2027, 1, 1, 10, 0, 0),
+                asyncAction: _ => throw new InvalidOperationException("boom")),
+            expectSecondThrow: true);
+    }
+
+    [Test]
+    public Task OpenResultAsync_WhenOverlappingHistoryLeavesQueryResultsAndReturnsFalse_PreservesInFlightHistoryRefresh()
+    {
+        return AssertOverlappingExecutionPreservesInFlightHistoryRefreshAsync(
+            createSecondItem: viewModel => CreateHistoryResult(
+                "Second",
+                "Last executed 10:00",
+                "second",
+                recordKey: null,
+                new DateTime(2027, 1, 1, 10, 0, 0),
+                asyncAction: _ =>
+                {
+                    SetField(viewModel, "_selectedResults", viewModel.ContextMenu);
+                    return ValueTask.FromResult(false);
+                }),
+            expectSecondThrow: false);
+    }
+
+    [Test]
+    public async Task OpenResultAsync_WhenEarlierHistoryHidesThenThrowsAfterNewerStarts_PreservesNewerRefresh()
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
-        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstHid = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstThrow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var historyItem = CreateHistoryResult(
-            "History",
+        var firstItem = CreateHistoryResult(
+            "First",
             "Last executed 10:00",
-            "history",
+            "first",
             recordKey: null,
             new DateTime(2027, 1, 1, 10, 0, 0),
             asyncAction: async _ =>
             {
-                firstEntered.TrySetResult();
-                return await releaseFirst.Task;
+                await RecordHideAsync(viewModel);
+                firstHid.TrySetResult();
+                await releaseFirstThrow.Task;
+                throw new InvalidOperationException("late failure after hide");
             });
 
-        var failingNormalItem = new Result
-        {
-            Title = "Normal",
-            PluginID = "test-plugin",
-            OriginQuery = new Query { TrimmedQuery = "normal" },
-            AsyncAction = _ => throw new InvalidOperationException("boom")
-        };
+        var secondItem = CreateHistoryResult(
+            "Second",
+            "Last executed 10:05",
+            "second",
+            recordKey: null,
+            new DateTime(2027, 1, 1, 10, 5, 0),
+            asyncAction: async _ =>
+            {
+                secondEntered.TrySetResult();
+                return await releaseSecond.Task;
+            });
 
-        PopulateHomePageResults(viewModel, [historyItem, failingNormalItem]);
+        PopulateHomePageResults(viewModel, [firstItem, secondItem]);
 
         viewModel.Results.SelectedItem = viewModel.Results.Results[0];
         var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
-        await firstEntered.Task;
+        await firstHid.Task;
 
         viewModel.Results.SelectedItem = viewModel.Results.Results[1];
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("1"));
+        var secondExecution = viewModel.OpenResultCommand.ExecuteAsync("1");
+        await secondEntered.Task;
+
+        // First invocation throws after its token was already consumed and after second queued its own token.
+        releaseFirstThrow.SetResult();
+        Assert.ThrowsAsync<InvalidOperationException>(async () => await firstExecution);
 
         Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
 
         var (hideCalls, _) = await RecordHideAsync(viewModel);
         Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
 
-        releaseFirst.SetResult(false);
-        await firstExecution;
+        releaseSecond.SetResult(false);
+        await secondExecution;
     }
 
-    [Test]
-    public async Task OpenResultAsync_WhenOverlappingNonHistoryReturnsFalse_PreservesInFlightHistoryRefresh()
-    {
-        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
-        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var historyItem = CreateHistoryResult(
-            "History",
-            "Last executed 10:00",
-            "history",
-            recordKey: null,
-            new DateTime(2027, 1, 1, 10, 0, 0),
-            asyncAction: async _ =>
-            {
-                firstEntered.TrySetResult();
-                return await releaseFirst.Task;
-            });
-
-        var nonHidingNormalItem = new Result
-        {
-            Title = "Normal",
-            PluginID = "test-plugin",
-            OriginQuery = new Query { TrimmedQuery = "normal" },
-            AsyncAction = _ => ValueTask.FromResult(false)
-        };
-
-        PopulateHomePageResults(viewModel, [historyItem, nonHidingNormalItem]);
-
-        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
-        var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
-        await firstEntered.Task;
-
-        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
-        await viewModel.OpenResultCommand.ExecuteAsync("1");
-
-        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
-
-        var (hideCalls, _) = await RecordHideAsync(viewModel);
-        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
-
-        releaseFirst.SetResult(false);
-        await firstExecution;
-    }
-
-    [Test]
-    public async Task OpenResultAsync_WhenOverlappingHistoryExecutionThrows_PreservesInFlightHistoryRefresh()
+    private static async Task AssertOverlappingExecutionPreservesInFlightHistoryRefreshAsync(
+        Func<MainViewModel, Result> createSecondItem,
+        bool expectSecondThrow)
     {
         var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -407,22 +436,22 @@ public class MainViewModelHomePageHistoryTest
                 return await releaseFirst.Task;
             });
 
-        var failingHistoryItem = CreateHistoryResult(
-            "Second",
-            "Last executed 10:00",
-            "second",
-            recordKey: null,
-            new DateTime(2027, 1, 1, 10, 0, 0),
-            asyncAction: _ => throw new InvalidOperationException("boom"));
-
-        PopulateHomePageResults(viewModel, [firstHistoryItem, failingHistoryItem]);
+        var secondItem = createSecondItem(viewModel);
+        PopulateHomePageResults(viewModel, [firstHistoryItem, secondItem]);
 
         viewModel.Results.SelectedItem = viewModel.Results.Results[0];
         var firstExecution = viewModel.OpenResultCommand.ExecuteAsync("0");
         await firstEntered.Task;
 
         viewModel.Results.SelectedItem = viewModel.Results.Results[1];
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("1"));
+        if (expectSecondThrow)
+        {
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("1"));
+        }
+        else
+        {
+            await viewModel.OpenResultCommand.ExecuteAsync("1");
+        }
 
         Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
 
@@ -431,59 +460,6 @@ public class MainViewModelHomePageHistoryTest
 
         releaseFirst.SetResult(false);
         await firstExecution;
-    }
-
-    [Test]
-    public async Task OpenResultAsync_WhenHistoryHidesBeforeThrowing_DoesNotUnderflowSubsequentRefresh()
-    {
-        var viewModel = CreateViewModel(CreateHomePageHistorySettings(LastQueryMode.Empty), queryText: string.Empty);
-
-        var hideThenThrowItem = CreateHistoryResult(
-            "HideThenThrow",
-            "Last executed 10:00",
-            "first",
-            recordKey: null,
-            new DateTime(2027, 1, 1, 10, 0, 0),
-            asyncAction: async _ =>
-            {
-                await RecordHideAsync(viewModel);
-                throw new InvalidOperationException("after hide");
-            });
-
-        var nextHistoryItem = CreateHistoryResult(
-            "Next",
-            "Last executed 10:05",
-            "next",
-            recordKey: null,
-            new DateTime(2027, 1, 1, 10, 5, 0),
-            asyncAction: _ => ValueTask.FromResult(false));
-
-        PopulateHomePageResults(viewModel, [hideThenThrowItem, nextHistoryItem]);
-
-        viewModel.Results.SelectedItem = viewModel.Results.Results[0];
-        Assert.ThrowsAsync<InvalidOperationException>(async () => await viewModel.OpenResultCommand.ExecuteAsync("0"));
-        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.False);
-
-        // Next history execution must still queue a refresh normally (no negative counter underflow).
-        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseSecond = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        nextHistoryItem.AsyncAction = async _ =>
-        {
-            secondEntered.TrySetResult();
-            return await releaseSecond.Task;
-        };
-
-        viewModel.Results.SelectedItem = viewModel.Results.Results[1];
-        var secondExecution = viewModel.OpenResultCommand.ExecuteAsync("1");
-        await secondEntered.Task;
-
-        Assert.That(GetPendingHomePageHistoryRefresh(viewModel), Is.True);
-
-        var (hideCalls, _) = await RecordHideAsync(viewModel);
-        Assert.That(hideCalls, Is.EqualTo(new[] { (string.Empty, true) }));
-
-        releaseSecond.SetResult(false);
-        await secondExecution;
     }
 
     private static Settings CreateHomePageHistorySettings(LastQueryMode mode, bool showHomePage = true)
@@ -557,11 +533,16 @@ public class MainViewModelHomePageHistoryTest
     {
         var viewModel = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
         var results = new ResultsViewModel(settings, viewModel);
+        var contextMenu = new ResultsViewModel(settings, viewModel);
+        var historyResults = new ResultsViewModel(settings, viewModel);
 
         SetField(viewModel, "<Settings>k__BackingField", settings);
         SetField(viewModel, "<Results>k__BackingField", results);
+        SetField(viewModel, "<ContextMenu>k__BackingField", contextMenu);
+        SetField(viewModel, "<History>k__BackingField", historyResults);
         SetField(viewModel, "_selectedResults", results);
         SetField(viewModel, "_queryText", queryText);
+        SetField(viewModel, "_queryTextBeforeLeaveResults", queryText);
         SetField(viewModel, "_lastQuery", new Query { ActionKeyword = lastQueryActionKeyword });
         SetField(viewModel, "_history", new History());
         SetField(viewModel, "_userSelectedRecord", userSelectedRecord ?? new UserSelectedRecord());
@@ -579,14 +560,14 @@ public class MainViewModelHomePageHistoryTest
 
     private static void SetPendingHomePageHistoryRefresh(MainViewModel viewModel, bool value)
     {
-        SetField(viewModel, "_pendingHomePageHistoryRefresh", value ? 1 : 0);
+        SetField(viewModel, "_pendingHomePageHistoryRefreshes", value ? new HashSet<long> { 1 } : new HashSet<long>());
     }
 
     private static bool GetPendingHomePageHistoryRefresh(MainViewModel viewModel)
     {
-        var field = typeof(MainViewModel).GetField("_pendingHomePageHistoryRefresh", BindingFlags.Instance | BindingFlags.NonPublic);
+        var field = typeof(MainViewModel).GetField("_pendingHomePageHistoryRefreshes", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.That(field, Is.Not.Null);
-        return (int)field.GetValue(viewModel) > 0;
+        return field.GetValue(viewModel) is HashSet<long> pendingRefreshes && pendingRefreshes.Count > 0;
     }
 
     private static void SetAppApi(IPublicAPI api)
