@@ -610,8 +610,11 @@ namespace Flow.Launcher.ViewModel
                 Hide();
             }
 
-            // Record user selected result for result ranking
-            _userSelectedRecord.Add(result);
+            // Record user selected result for result ranking only for query results (not context menu or history)
+            if (queryResultsSelected)
+            {
+                _userSelectedRecord.Add(result);
+            }
         }
 
         private static IReadOnlyList<Result> DeepCloneResults(IReadOnlyList<Result> results, bool isDialogJump, CancellationToken token = default)
