@@ -1,4 +1,4 @@
-﻿﻿using System.Text.Json;
+﻿using System.Text.Json;
 using System.Threading.Tasks;
 using Flow.Launcher.Plugin;
 using Flow.Launcher.Storage;
@@ -121,7 +121,35 @@ public class UserSelectedRecordTest
     }
 
     [Test]
-    public async Task ConcurrentAddRemoveAndGetSelectedCount_DoesNotThrow()
+    public void Deserialize_WithNullRecordsWithQueryAndLegacyRecords_MigratesSafely()
+    {
+        var record = JsonSerializer.Deserialize<UserSelectedRecord>(
+            """{"recordsWithQuery":null,"records":{"legacy-item":4}}""");
+        var legacyResult = CreateResult("Legacy", "Item", "leg", recordKey: "legacy-item");
+
+        Assert.That(record.GetSelectedCount(legacyResult), Is.EqualTo(4));
+        Assert.That(record.records, Is.Null);
+    }
+
+    [Test]
+    public void SerializeAndDeserialize_RoundTripsCountsAndRemovals()
+    {
+        var record = new UserSelectedRecord();
+        var kept = CreateResult("Chrome", "Browser", "ch");
+        var cleared = CreateResult("Character Map", "Utility", "ch");
+        record.Add(kept);
+        record.Add(cleared);
+        record.Remove(cleared);
+
+        var json = JsonSerializer.Serialize(record);
+        var restored = JsonSerializer.Deserialize<UserSelectedRecord>(json);
+
+        Assert.That(restored.GetSelectedCount(kept), Is.EqualTo(6));
+        Assert.That(restored.GetSelectedCount(cleared), Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task ConcurrentAddRemoveGetAndSerialize_DoesNotThrow()
     {
         var record = new UserSelectedRecord();
         var results = new[]
@@ -131,20 +159,20 @@ public class UserSelectedRecordTest
             CreateResult("Calc", "Utility", "ca")
         };
 
-        var writers = Task.Run(() =>
+        var writer = Task.Run(() =>
         {
             for (var i = 0; i < 2000; i++)
             {
                 var item = results[i % results.Length];
                 record.Add(item);
-                if (i % 5 == 0)
+                if ((i % 5) == 0)
                 {
                     record.Remove(item);
                 }
             }
         });
 
-        var readers = Task.Run(() =>
+        var reader = Task.Run(() =>
         {
             for (var i = 0; i < 2000; i++)
             {
@@ -152,7 +180,15 @@ public class UserSelectedRecordTest
             }
         });
 
-        await Task.WhenAll(writers, readers);
+        var serializer = Task.Run(() =>
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                _ = JsonSerializer.Serialize(record);
+            }
+        });
+
+        await Task.WhenAll(writer, reader, serializer);
         Assert.Pass();
     }
 

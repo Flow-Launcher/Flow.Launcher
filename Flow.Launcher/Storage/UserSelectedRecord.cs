@@ -5,21 +5,35 @@ using Flow.Launcher.Plugin;
 
 namespace Flow.Launcher.Storage
 {
-    public class UserSelectedRecord
+    public class UserSelectedRecord : IJsonOnDeserialized
     {
         private const int HASH_MULTIPLIER = 31;
         private const int HASH_INITIAL = 23;
         private readonly object _migrationLock = new();
+        private ConcurrentDictionary<int, int> _recordsWithQuery = new();
+        private volatile Dictionary<string, int> _records;
 
         [JsonInclude]
-        public ConcurrentDictionary<int, int> recordsWithQuery { get; private set; }
+        public ConcurrentDictionary<int, int> recordsWithQuery
+        {
+            get => _recordsWithQuery;
+            private set => _recordsWithQuery = value ?? new ConcurrentDictionary<int, int>();
+        }
 
         [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public Dictionary<string, int> records { get; private set; }
+        public Dictionary<string, int> records
+        {
+            get => _records;
+            private set => _records = value;
+        }
 
         public UserSelectedRecord()
         {
-            recordsWithQuery = new ConcurrentDictionary<int, int>();
+        }
+
+        void IJsonOnDeserialized.OnDeserialized()
+        {
+            TransformOldRecords();
         }
 
         private static int GenerateStaticHashCode(string s, int start = HASH_INITIAL)
@@ -84,24 +98,25 @@ namespace Flow.Launcher.Storage
 
         private void TransformOldRecords()
         {
-            if (records == null)
+            if (_records == null)
             {
                 return;
             }
 
             lock (_migrationLock)
             {
-                if (records == null)
+                var localRecords = _records;
+                if (localRecords == null)
                 {
                     return;
                 }
 
-                foreach (var pair in records)
+                foreach (var pair in localRecords)
                 {
-                    recordsWithQuery.TryAdd(GenerateStaticHashCode(pair.Key), pair.Value);
+                    _recordsWithQuery.TryAdd(GenerateStaticHashCode(pair.Key), pair.Value);
                 }
 
-                records = null;
+                _records = null;
             }
         }
 
