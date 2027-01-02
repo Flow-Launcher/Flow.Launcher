@@ -1,10 +1,8 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Threading.Tasks;
 using Flow.Launcher.Plugin.BrowserBookmark.Helper;
 using Flow.Launcher.Plugin.BrowserBookmark.Models;
 using Microsoft.Data.Sqlite;
@@ -120,84 +118,62 @@ public abstract class FirefoxBookmarkLoaderBase : IBookmarkLoader
 
     private void LoadFaviconsFromDb(string dbPath, List<Bookmark> bookmarks)
     {
+        if (bookmarks.Count == 0)
+            return;
+
         FaviconHelper.LoadFaviconsFromDb(_faviconCacheDir, dbPath, (tempDbPath) =>
         {
-            // Since some bookmarks may have same favicon id, we need to record them to avoid duplicates
-            var savedPaths = new ConcurrentDictionary<string, bool>();
+            // Use read-only connection to avoid locking issues
+            // Do not use pooling so that we do not need to clear pool: https://github.com/dotnet/efcore/issues/26580
+            using var connection = new SqliteConnection($"Data Source={tempDbPath};Mode=ReadOnly;Pooling=false");
+            connection.Open();
 
-            // Get favicons based on bookmarks concurrently
-            Parallel.ForEach(bookmarks, bookmark =>
+            // Read the page list only once, because it can hold many thousands of pages
+            var matcher = new FaviconMatcher(bookmarks);
+            using (var pagesCommand = connection.CreateCommand())
             {
-                // Use read-only connection to avoid locking issues
-                // Do not use pooling so that we do not need to clear pool: https://github.com/dotnet/efcore/issues/26580
-                var connection = new SqliteConnection($"Data Source={tempDbPath};Mode=ReadOnly;Pooling=false");
-                connection.Open();
+                // Query for latest Firefox version favicon structure
+                pagesCommand.CommandText = @"
+                    SELECT p.page_url, i.id, i.width
+                    FROM moz_pages_w_icons p
+                    JOIN moz_icons_to_pages ip ON ip.page_id = p.id
+                    JOIN moz_icons i ON i.id = ip.icon_id";
 
-                try
+                using var reader = pagesCommand.ExecuteReader();
+                while (reader.Read())
                 {
-                    if (!Uri.TryCreate(bookmark.Url, UriKind.Absolute, out Uri uri))
-                        return;
-
-                    var domain = uri.Host;
-
-                    // Query for latest Firefox version favicon structure
-                    using var cmd = connection.CreateCommand();
-                    cmd.CommandText = @"
-                        SELECT i.id, i.data
-                        FROM moz_icons i
-                        JOIN moz_icons_to_pages ip ON i.id = ip.icon_id
-                        JOIN moz_pages_w_icons p ON ip.page_id = p.id
-                        WHERE p.page_url LIKE @domain
-                        ORDER BY i.width DESC
-                        LIMIT 1";
-
-                    cmd.Parameters.AddWithValue("@domain", $"%{domain}%");
-
-                    using var reader = cmd.ExecuteReader();
-                    if (!reader.Read() || reader.IsDBNull(1))
-                        return;
-
-                    var iconId = reader.GetInt64(0).ToString();
-                    var imageData = (byte[])reader["data"];
-
-                    if (imageData is not { Length: > 0 })
-                        return;
-
-                    // Check if the image data is compressed (GZip)
-                    if (imageData.Length > 2 && imageData[0] == 0x1f && imageData[1] == 0x8b)
-                    {
-                        using var inputStream = new MemoryStream(imageData);
-                        using var gZipStream = new GZipStream(inputStream, CompressionMode.Decompress);
-                        using var outputStream = new MemoryStream();
-                        gZipStream.CopyTo(outputStream);
-                        imageData = outputStream.ToArray();
-                    }
-
-                    // Convert the image data to WebP format
-                    var webpData = FaviconHelper.TryConvertToWebp(imageData);
-                    if (webpData != null)
-                    {
-                        var faviconPath = Path.Combine(_faviconCacheDir, $"firefox_{domain}_{iconId}.webp");
-
-                        if (savedPaths.TryAdd(faviconPath, true))
-                        {
-                            FaviconHelper.SaveBitmapData(webpData, faviconPath);
-                        }
-
-                        bookmark.FaviconPath = faviconPath;
-                    }
+                    matcher.Add(reader.GetString(0), reader.GetInt64(1), reader.GetInt64(2));
                 }
-                catch (Exception ex)
+            }
+
+            using var iconCommand = connection.CreateCommand();
+            iconCommand.CommandText = "SELECT data FROM moz_icons WHERE id = @id";
+            var idParameter = iconCommand.Parameters.Add("@id", SqliteType.Integer);
+
+            FaviconHelper.SetFavicons(matcher, (host, iconId) =>
+            {
+                idParameter.Value = iconId;
+                if (iconCommand.ExecuteScalar() is not byte[] { Length: > 0 } imageData)
+                    return null;
+
+                // Check if the image data is compressed (GZip)
+                if (imageData.Length > 2 && imageData[0] == 0x1f && imageData[1] == 0x8b)
                 {
-                    Main.Context.API.LogException(ClassName, $"Failed to extract Firefox favicon: {bookmark.Url}", ex);
+                    using var inputStream = new MemoryStream(imageData);
+                    using var gZipStream = new GZipStream(inputStream, CompressionMode.Decompress);
+                    using var outputStream = new MemoryStream();
+                    gZipStream.CopyTo(outputStream);
+                    imageData = outputStream.ToArray();
                 }
-                finally
-                {
-                    // Cache connection and clear pool after all operations to avoid issue:
-                    // ObjectDisposedException: Safe handle has been closed.
-                    connection.Close();
-                    connection.Dispose();
-                }
+
+                // Convert the image data to WebP format
+                var webpData = FaviconHelper.TryConvertToWebp(imageData);
+                if (webpData == null)
+                    return null;
+
+                var faviconPath = Path.Combine(_faviconCacheDir, $"firefox_{host}_{iconId}.webp");
+                FaviconHelper.SaveBitmapData(webpData, faviconPath);
+                return faviconPath;
             });
         });
     }

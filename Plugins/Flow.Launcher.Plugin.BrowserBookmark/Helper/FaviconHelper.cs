@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using SkiaSharp;
 using Svg.Skia;
 
@@ -52,6 +53,34 @@ public static class FaviconHelper
         catch (Exception ex)
         {
             Main.Context.API.LogException(ClassName, $"Failed to delete temporary favicon DB: {tempDbPath}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Sets the favicon path of each bookmark that has a match.
+    /// </summary>
+    /// <param name="matcher">The matches</param>
+    /// <param name="saveIcon">Saves the icon for a host and returns its path, or null if the icon is not usable</param>
+    public static void SetFavicons(FaviconMatcher matcher, Func<string, long, string> saveIcon)
+    {
+        // Several bookmarks can share an icon, which is saved only once
+        foreach (var matches in matcher.GetMatches().GroupBy(match => (match.Host, match.IconId)))
+        {
+            try
+            {
+                var faviconPath = saveIcon(matches.Key.Host, matches.Key.IconId);
+                if (faviconPath == null)
+                    continue;
+
+                foreach (var match in matches)
+                {
+                    match.Bookmark.FaviconPath = faviconPath;
+                }
+            }
+            catch (Exception ex)
+            {
+                Main.Context.API.LogException(ClassName, $"Failed to extract favicon for {matches.Key.Host}", ex);
+            }
         }
     }
 

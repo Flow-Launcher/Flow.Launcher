@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
-using System.Threading.Tasks;
 using Flow.Launcher.Plugin.BrowserBookmark.Helper;
 using Flow.Launcher.Plugin.BrowserBookmark.Models;
 using Microsoft.Data.Sqlite;
@@ -142,73 +140,50 @@ public abstract class ChromiumBookmarkLoader : IBookmarkLoader
 
     private void LoadFaviconsFromDb(string dbPath, List<Bookmark> bookmarks)
     {
+        if (bookmarks.Count == 0)
+            return;
+
         FaviconHelper.LoadFaviconsFromDb(_faviconCacheDir, dbPath, (tempDbPath) =>
         {
-            // Since some bookmarks may have same favicon id, we need to record them to avoid duplicates
-            var savedPaths = new ConcurrentDictionary<string, bool>();
+            // Use read-only connection to avoid locking issues
+            // Do not use pooling so that we do not need to clear pool: https://github.com/dotnet/efcore/issues/26580
+            using var connection = new SqliteConnection($"Data Source={tempDbPath};Mode=ReadOnly;Pooling=false");
+            connection.Open();
 
-            // Get favicons based on bookmarks concurrently
-            Parallel.ForEach(bookmarks, bookmark =>
+            // Read the page list only once, because it can hold many thousands of pages
+            var matcher = new FaviconMatcher(bookmarks);
+            using (var pagesCommand = connection.CreateCommand())
             {
-                // Use read-only connection to avoid locking issues
-                // Do not use pooling so that we do not need to clear pool: https://github.com/dotnet/efcore/issues/26580
-                var connection = new SqliteConnection($"Data Source={tempDbPath};Mode=ReadOnly;Pooling=false");
-                connection.Open();
+                pagesCommand.CommandText = @"
+                    SELECT m.page_url, m.icon_id, b.width
+                    FROM icon_mapping m
+                    JOIN favicon_bitmaps b ON b.icon_id = m.icon_id";
 
-                try
+                using var reader = pagesCommand.ExecuteReader();
+                while (reader.Read())
                 {
-                    var url = bookmark.Url;
-                    if (string.IsNullOrEmpty(url)) return;
-
-                    // Extract domain from URL
-                    if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
-                        return;
-
-                    var domain = uri.Host;
-
-                    using var cmd = connection.CreateCommand();
-                    cmd.CommandText = @"
-                        SELECT f.id, b.image_data
-                        FROM favicons f
-                        JOIN favicon_bitmaps b ON f.id = b.icon_id
-                        JOIN icon_mapping m ON f.id = m.icon_id
-                        WHERE m.page_url LIKE @url
-                        ORDER BY b.width DESC
-                        LIMIT 1";
-
-                    cmd.Parameters.AddWithValue("@url", $"%{domain}%");
-
-                    using var reader = cmd.ExecuteReader();
-                    if (!reader.Read() || reader.IsDBNull(1))
-                        return;
-
-                    var iconId = reader.GetInt64(0).ToString();
-                    var imageData = (byte[])reader["image_data"];
-
-                    if (imageData is not { Length: > 0 })
-                        return;
-
-                    var faviconPath = Path.Combine(_faviconCacheDir, $"chromium_{domain}_{iconId}.png");
-
-                    // Filter out duplicate favicons
-                    if (savedPaths.TryAdd(faviconPath, true))
-                    {
-                        FaviconHelper.SaveBitmapData(imageData, faviconPath);
-                    }
-
-                    bookmark.FaviconPath = faviconPath;
+                    matcher.Add(reader.GetString(0), reader.GetInt64(1), reader.GetInt64(2));
                 }
-                catch (Exception ex)
-                {
-                    Main.Context.API.LogException(ClassName, $"Failed to extract bookmark favicon: {bookmark.Url}", ex);
-                }
-                finally
-                {
-                    // Cache connection and clear pool after all operations to avoid issue:
-                    // ObjectDisposedException: Safe handle has been closed.
-                    connection.Close();
-                    connection.Dispose();
-                }
+            }
+
+            using var iconCommand = connection.CreateCommand();
+            iconCommand.CommandText = @"
+                SELECT image_data
+                FROM favicon_bitmaps
+                WHERE icon_id = @id
+                ORDER BY width DESC
+                LIMIT 1";
+            var idParameter = iconCommand.Parameters.Add("@id", SqliteType.Integer);
+
+            FaviconHelper.SetFavicons(matcher, (host, iconId) =>
+            {
+                idParameter.Value = iconId;
+                if (iconCommand.ExecuteScalar() is not byte[] { Length: > 0 } imageData)
+                    return null;
+
+                var faviconPath = Path.Combine(_faviconCacheDir, $"chromium_{host}_{iconId}.png");
+                FaviconHelper.SaveBitmapData(imageData, faviconPath);
+                return faviconPath;
             });
         });
     }
