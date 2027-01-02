@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Flow.Launcher.Plugin;
+using Flow.Launcher.Plugin.Program.Views.Models;
 using Flow.Launcher.Plugin.SharedModels;
 using Moq;
 using NUnit.Framework;
@@ -81,6 +84,110 @@ namespace Flow.Launcher.Test.Plugins
 
             ClassicAssert.AreEqual(1, results.Count);
             ClassicAssert.AreEqual("Visual Studio Code", results[0].Title);
+        }
+
+        [Test]
+        public void GetSuffixes_NormalizesCustomSuffixesCaseWhitespaceAndLeadingDot()
+        {
+            var settings = new ProgramSettings
+            {
+                UseCustomSuffixes = true,
+                CustomSuffixes = ["URL", ".bat", " PS1 ", "  ", "."],
+                BuiltinSuffixesStatus = new Dictionary<string, bool>
+                {
+                    { "exe", false },
+                    { "appref-ms", false },
+                    { "lnk", false }
+                },
+                BuiltinProtocolsStatus = new Dictionary<string, bool>
+                {
+                    { "steam", false },
+                    { "epic", false },
+                    { "http", false }
+                },
+                UseCustomProtocols = false
+            };
+
+            var suffixes = settings.GetSuffixes();
+
+            CollectionAssert.AreEquivalent(new[] { "url", "bat", "ps1" }, suffixes);
+        }
+
+        [Test]
+        public void Win32_CustomUrlSuffix_IncludesHttpUrlShortcuts()
+        {
+            var tempDir = CreateTempDirectory();
+            try
+            {
+                var urlFilePath = Path.Combine(tempDir, "測試網站.url");
+                File.WriteAllText(urlFilePath, "[InternetShortcut]\r\nURL=https://example.com\r\n");
+
+                var settings = CreateIsolatedSettings(tempDir);
+                settings.UseCustomSuffixes = true;
+                settings.CustomSuffixes = [" .URL "];
+                settings.BuiltinProtocolsStatus["steam"] = false;
+                settings.BuiltinProtocolsStatus["epic"] = false;
+                settings.BuiltinProtocolsStatus["http"] = false;
+                SetStaticProperty("_settings", settings);
+
+                var results = ProgramWin32.All(settings);
+
+                ClassicAssert.AreEqual(1, results.Length);
+                ClassicAssert.AreEqual(true, results[0].Valid);
+                ClassicAssert.AreEqual("https://example.com", results[0].LnkResolvedPath);
+            }
+            finally
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        [Test]
+        public void Win32_WithoutCustomUrlSuffix_StillFiltersByEnabledProtocolsCaseInsensitively()
+        {
+            var tempDir = CreateTempDirectory();
+            try
+            {
+                var httpsFilePath = Path.Combine(tempDir, "ExampleWeb.url");
+                File.WriteAllText(httpsFilePath, "[InternetShortcut]\r\nURL=https://example.com\r\n");
+
+                var steamFilePath = Path.Combine(tempDir, "ExampleGame.url");
+                File.WriteAllText(steamFilePath, "[InternetShortcut]\r\nURL=STEAM://run/12345\r\n");
+
+                var settings = CreateIsolatedSettings(tempDir);
+                settings.UseCustomSuffixes = false;
+                settings.BuiltinProtocolsStatus["steam"] = true;
+                settings.BuiltinProtocolsStatus["http"] = false;
+                SetStaticProperty("_settings", settings);
+
+                var results = ProgramWin32.All(settings);
+
+                ClassicAssert.IsFalse(results.Any(r => r.FullPath == httpsFilePath));
+                ClassicAssert.IsTrue(results.Any(r => r.FullPath == steamFilePath && r.LnkResolvedPath == "STEAM://run/12345"));
+            }
+            finally
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        private static string CreateTempDirectory()
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"FlowLauncherProgramTest_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(path);
+            return path;
+        }
+
+        private static ProgramSettings CreateIsolatedSettings(string programSourceDir)
+        {
+            return new ProgramSettings
+            {
+                EnableStartMenuSource = false,
+                EnableRegistrySource = false,
+                EnablePathSource = false,
+                EnableUWP = false,
+                ProgramSources = [new ProgramSource(programSourceDir)]
+            };
         }
 
         private static Mock<IPublicAPI> CreateApi(CancellationTokenSource cancellation, TaskCompletionSource<bool> searchStarted)

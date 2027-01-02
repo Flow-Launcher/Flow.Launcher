@@ -387,7 +387,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
 #endif
         }
 
-        private static Win32 UrlProgram(string path, string[] protocols)
+        private static Win32 UrlProgram(string path, string[] protocols, bool allowAllUrlProtocols = false)
         {
             var program = Win32Program(path);
             program.Valid = false;
@@ -403,13 +403,21 @@ namespace Flow.Launcher.Plugin.Program.Programs
                     return program;
                 }
 
-                foreach (var protocol in protocols)
+                if (allowAllUrlProtocols)
                 {
-                    if (url.StartsWith(protocol))
+                    program.LnkResolvedPath = url;
+                    program.Valid = true;
+                }
+                else
+                {
+                    foreach (var protocol in protocols)
                     {
-                        program.LnkResolvedPath = url;
-                        program.Valid = true;
-                        break;
+                        if (url.StartsWith(protocol, StringComparison.OrdinalIgnoreCase))
+                        {
+                            program.LnkResolvedPath = url;
+                            program.Valid = true;
+                            break;
+                        }
                     }
                 }
 
@@ -479,18 +487,19 @@ namespace Flow.Launcher.Plugin.Program.Programs
         }
 
         private static IEnumerable<Win32> UnregisteredPrograms(List<string> directories, string[] suffixes,
-            string[] protocols)
+            string[] protocols, bool allowAllUrlProtocols = false)
         {
             // Disabled custom sources are not in DisabledProgramSources
             var paths = directories.AsParallel()
                 .SelectMany(s => EnumerateProgramsInDir(s, suffixes));
 
             // Remove disabled programs in DisabledProgramSources
-            var programs = ExceptDisabledSource(paths).Select(x => GetProgramFromPath(x, protocols));
+            var programs = ExceptDisabledSource(paths).Select(x => GetProgramFromPath(x, protocols, allowAllUrlProtocols));
             return programs;
         }
 
-        private static IEnumerable<Win32> StartMenuPrograms(string[] suffixes, string[] protocols)
+        private static IEnumerable<Win32> StartMenuPrograms(string[] suffixes, string[] protocols,
+            bool allowAllUrlProtocols = false)
         {
             var allPrograms = GetStartMenuPaths()
                 .SelectMany(p => EnumerateProgramsInDir(p, suffixes))
@@ -500,12 +509,12 @@ namespace Flow.Launcher.Plugin.Program.Programs
 
             var programs = ExceptDisabledSource(allPrograms)
                 .Where(x => !startupPaths.Any(startup => FilesFolders.PathContains(startup, x)))
-                .Select(x => GetProgramFromPath(x, protocols));
+                .Select(x => GetProgramFromPath(x, protocols, allowAllUrlProtocols));
             return programs;
         }
 
         private static IEnumerable<Win32> PATHPrograms(string[] suffixes, string[] protocols,
-            List<string> commonParents)
+            List<string> commonParents, bool allowAllUrlProtocols = false)
         {
             var pathEnv = Environment.GetEnvironmentVariable("Path");
             if (String.IsNullOrEmpty(pathEnv))
@@ -520,11 +529,12 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 .SelectMany(p => EnumerateProgramsInDir(p, suffixes, recursive: false));
 
             var programs = ExceptDisabledSource(toFilter.Distinct())
-                .Select(x => GetProgramFromPath(x, protocols));
+                .Select(x => GetProgramFromPath(x, protocols, allowAllUrlProtocols));
             return programs;
         }
 
-        private static IEnumerable<Win32> AppPathsPrograms(string[] suffixes, string[] protocols)
+        private static IEnumerable<Win32> AppPathsPrograms(string[] suffixes, string[] protocols,
+            bool allowAllUrlProtocols = false)
         {
             // https://msdn.microsoft.com/en-us/library/windows/desktop/ee872121
             const string appPaths = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
@@ -547,7 +557,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
             toFilter = toFilter.Distinct().Where(p => suffixes.Contains(Extension(p)));
 
             var programs = ExceptDisabledSource(toFilter)
-                .Select(x => GetProgramFromPath(x, protocols)).Where(x => x.Valid)
+                .Select(x => GetProgramFromPath(x, protocols, allowAllUrlProtocols)).Where(x => x.Valid)
                 .ToList(); // ToList due to disposing issue
             return programs;
         }
@@ -589,7 +599,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
             }
         }
 
-        private static Win32 GetProgramFromPath(string path, string[] protocols)
+        private static Win32 GetProgramFromPath(string path, string[] protocols, bool allowAllUrlProtocols = false)
         {
             if (string.IsNullOrEmpty(path))
                 return Default;
@@ -600,7 +610,7 @@ namespace Flow.Launcher.Plugin.Program.Programs
             {
                 ShortcutExtension => LnkProgram(path),
                 ExeExtension => ExeProgram(path),
-                UrlExtension => UrlProgram(path, protocols),
+                UrlExtension => UrlProgram(path, protocols, allowAllUrlProtocols),
                 _ => Win32Program(path)
             };
             ;
@@ -672,12 +682,13 @@ namespace Flow.Launcher.Plugin.Program.Programs
                 var programs = Enumerable.Empty<Win32>();
                 var suffixes = settings.GetSuffixes();
                 var protocols = settings.GetProtocols();
+                var allowAllUrlProtocols = settings.HasCustomUrlSuffix();
 
                 // Disabled custom sources are not in DisabledProgramSources
                 var sources = settings.ProgramSources.Where(s => Directory.Exists(s.Location) && s.Enabled).Distinct();
                 var commonParents = GetCommonParents(sources);
 
-                var unregistered = UnregisteredPrograms(commonParents, suffixes, protocols);
+                var unregistered = UnregisteredPrograms(commonParents, suffixes, protocols, allowAllUrlProtocols);
 
                 programs = programs.Concat(unregistered);
 
@@ -685,19 +696,19 @@ namespace Flow.Launcher.Plugin.Program.Programs
 
                 if (settings.EnableRegistrySource)
                 {
-                    var appPaths = AppPathsPrograms(suffixes, protocols);
+                    var appPaths = AppPathsPrograms(suffixes, protocols, allowAllUrlProtocols);
                     autoIndexPrograms = autoIndexPrograms.Concat(appPaths);
                 }
 
                 if (settings.EnableStartMenuSource)
                 {
-                    var startMenu = StartMenuPrograms(suffixes, protocols);
+                    var startMenu = StartMenuPrograms(suffixes, protocols, allowAllUrlProtocols);
                     autoIndexPrograms = autoIndexPrograms.Concat(startMenu);
                 }
 
                 if (settings.EnablePathSource)
                 {
-                    var path = PATHPrograms(settings.GetSuffixes(), protocols, commonParents);
+                    var path = PATHPrograms(suffixes, protocols, commonParents, allowAllUrlProtocols);
                     programs = programs.Concat(path);
                 }
 
