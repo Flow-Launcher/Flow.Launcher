@@ -124,7 +124,9 @@ namespace Flow.Launcher.Test.Plugins
 
                 var settings = CreateIsolatedSettings(tempDir);
                 settings.UseCustomSuffixes = true;
-                settings.CustomSuffixes = ["URL"];
+                settings.CustomSuffixes = [" .URL "];
+                settings.BuiltinProtocolsStatus["steam"] = false;
+                settings.BuiltinProtocolsStatus["epic"] = false;
                 settings.BuiltinProtocolsStatus["http"] = false;
                 SetStaticProperty("_settings", settings);
 
