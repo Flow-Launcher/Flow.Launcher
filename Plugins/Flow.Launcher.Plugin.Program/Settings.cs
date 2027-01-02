@@ -60,12 +60,29 @@ namespace Flow.Launcher.Plugin.Program
 
             if (UseCustomSuffixes)
             {
-                return extensions.Concat(CustomSuffixes).DistinctBy(x => x.ToLower()).ToArray();
+                return NormalizeSuffixes(extensions.Concat(CustomSuffixes))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
             }
             else
             {
-                return extensions.DistinctBy(x => x.ToLower()).ToArray();
+                return NormalizeSuffixes(extensions)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
             }
+        }
+
+        internal bool HasCustomUrlSuffix()
+        {
+            return UseCustomSuffixes &&
+                NormalizeSuffixes(CustomSuffixes).Contains("url", StringComparer.Ordinal);
+        }
+
+        private static IEnumerable<string> NormalizeSuffixes(IEnumerable<string> suffixes)
+        {
+            return suffixes
+                .Select(x => x?.Trim().TrimStart('.').ToLowerInvariant())
+                .Where(x => !string.IsNullOrEmpty(x));
         }
 
         public string[] GetProtocols()
@@ -88,11 +105,14 @@ namespace Flow.Launcher.Plugin.Program
 
             if (UseCustomProtocols)
             {
-                return protocols.Concat(CustomProtocols).DistinctBy(x => x.ToLower()).ToArray();
+                var customProtocols = CustomProtocols
+                    .Select(x => x?.Trim())
+                    .Where(x => !string.IsNullOrEmpty(x));
+                return protocols.Concat(customProtocols).DistinctBy(x => x.ToLowerInvariant()).ToArray();
             }
             else
             {
-                return protocols.DistinctBy(x => x.ToLower()).ToArray();
+                return protocols.DistinctBy(x => x.ToLowerInvariant()).ToArray();
             }
         }
 
