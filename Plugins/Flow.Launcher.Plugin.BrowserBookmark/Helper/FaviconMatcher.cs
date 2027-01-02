@@ -53,7 +53,7 @@ public class FaviconMatcher
 
         foreach (var candidate in _candidates[host])
         {
-            var fit = candidate.Bookmark.Url == pageUrl ? Fit.SamePage
+            var fit = candidate.Uri.Equals(page) ? Fit.SamePage
                 : candidate.Uri.Port == page.Port ? Fit.SameHostAndPort
                 : Fit.SameHost;
             Offer(candidate, fit, iconId, width);

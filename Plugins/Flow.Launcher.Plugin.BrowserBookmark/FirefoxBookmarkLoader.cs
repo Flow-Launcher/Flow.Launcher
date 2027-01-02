@@ -118,6 +118,9 @@ public abstract class FirefoxBookmarkLoaderBase : IBookmarkLoader
 
     private void LoadFaviconsFromDb(string dbPath, List<Bookmark> bookmarks)
     {
+        if (bookmarks.Count == 0)
+            return;
+
         FaviconHelper.LoadFaviconsFromDb(_faviconCacheDir, dbPath, (tempDbPath) =>
         {
             // Use read-only connection to avoid locking issues

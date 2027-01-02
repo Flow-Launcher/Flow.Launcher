@@ -52,6 +52,13 @@ namespace Flow.Launcher.Test.Plugins
             Assert.That(FindIcon("https://example.com/page", page, subdomain, port, host), Is.EqualTo(4));
         }
 
+        [TestCase("https://example.com", "https://example.com/")]
+        [TestCase("https://Example.com:443/page#part", "https://example.com/page")]
+        public void GivenTheSamePageWrittenDifferently_ThenItsIconWinsOverALargerIcon(string bookmarkUrl, string pageUrl)
+        {
+            Assert.That(FindIcon(bookmarkUrl, (pageUrl, 1, 16), ("https://example.com/other", 2, 64)), Is.EqualTo(1));
+        }
+
         [Test]
         public void GivenPagesThatFitEqually_ThenTheWidestIconIsUsed()
         {
